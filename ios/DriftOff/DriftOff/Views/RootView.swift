@@ -30,13 +30,16 @@ struct RootView: View {
         .onAppear {
             onboarded = app.isOnboarded
             handlePendingStart()
+            handlePendingCheckIn()
         }
         .onChange(of: launcher.pendingStart) { handlePendingStart() }
+        .onChange(of: launcher.pendingCheckIn) { handlePendingCheckIn() }
         .onChange(of: onboarded) { if onboarded { app.startPolling() } }
         .onChange(of: scenePhase) {
             if scenePhase == .active {
                 app.startPolling()
                 handlePendingStart()
+                handlePendingCheckIn()
             } else if scenePhase == .background {
                 app.stopPolling()
             }
@@ -54,5 +57,16 @@ struct RootView: View {
         guard launcher.pendingStart, app.isOnboarded else { return }
         launcher.pendingStart = false
         startDrive()
+    }
+
+    /// From the "Driving Check-in" automation: ask first, start only on yes.
+    private func handlePendingCheckIn() {
+        guard launcher.pendingCheckIn, app.isOnboarded else { return }
+        launcher.pendingCheckIn = false
+        Task {
+            guard await drive.askCheckIn() else { return }
+            await app.prepareDrive()
+            drive.start(api: app.api, autoStarted: true)
+        }
     }
 }

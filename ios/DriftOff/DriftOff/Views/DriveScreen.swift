@@ -18,6 +18,8 @@ struct DriveScreen: View {
                         elapsedText: drive.elapsedText(at: context.date),
                         spokenLine: drive.spokenLine,
                         micOn: drive.micOn,
+                        notice: drive.notice,
+                        onPassenger: { Task { await drive.passenger(api: app.api) } },
                         onTakeMeThere: { drive.takeMeThere() },
                         onEndDrive: { Task { await drive.end(api: app.api) } }
                     )

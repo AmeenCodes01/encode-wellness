@@ -28,6 +28,8 @@ final class DriveSession {
     var breakText = DriveSession.placeholderStop
     var summary: DriveSummary?
     var microsleeps = 0
+    var notice: DriveNotice?
+    private var checkingIn = false
 
     /// Seconds of silence after the AI finishes before the driver counts as not answering.
     var silenceTimeout: TimeInterval = 12
@@ -107,9 +109,44 @@ final class DriveSession {
     private var api: DriftOffAPI?
     private var reconnecting = false
 
-    func start(api: DriftOffAPI) {
+    /// Automatic check-in: "Hey, are you driving and feeling sleepy?" Returns true only on a yes.
+    /// On no / "shut up" / "I'm on a train" it says nothing more and stays quiet for 2 hours.
+    func askCheckIn() async -> Bool {
+        guard driveId == nil, loopTask == nil, !checkingIn, !DriveLauncher.isSnoozed else { return false }
+        checkingIn = true
+        defer { checkingIn = false }
+        do { try voice.activateSession() } catch { return false }
+        let prompts = ["Hey, are you driving and feeling sleepy?", "Are you driving and sleepy? Just say yes or no."]
+        for prompt in prompts {
+            await voice.speak(prompt)
+            let heard = await voice.listen()
+            switch CheckInAnswer.classify(heard.text) {
+            case .yes:
+                return true
+            case .no:
+                DriveLauncher.snooze(hours: 2)
+                voice.deactivateSession()
+                return false
+            case .unclear:
+                continue  // ask once more
+            }
+        }
+        DriveLauncher.snooze(hours: 0.5)  // no clear answer twice: probably not driving or phone in a pocket
+        voice.deactivateSession()
+        return false
+    }
+
+    /// "I'm a passenger" on an auto-started drive: end it quietly and don't check in again for 2 hours.
+    func passenger(api: DriftOffAPI) async {
+        DriveLauncher.snooze(hours: 2)
+        await end(api: api)
+        dismissSummary()
+    }
+
+    func start(api: DriftOffAPI, autoStarted: Bool = false) {
         guard loopTask == nil, driveId == nil else { return }
         self.api = api
+        notice = autoStarted ? .autoStarted : nil
         isPresented = true
         errorMessage = nil
         restStop = nil
@@ -155,6 +192,7 @@ final class DriveSession {
         currentLine = ""
         lastHeard = ""
         breakActive = false
+        notice = nil
     }
 
     private func begin(api: DriftOffAPI) async {

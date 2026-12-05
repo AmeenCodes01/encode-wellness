@@ -8,5 +8,11 @@ struct DriftOffShortcuts: AppShortcutsProvider {
             shortTitle: "Start Drive",
             systemImageName: "car.fill"
         )
+        AppShortcut(
+            intent: DriveCheckInIntent(),
+            phrases: ["Driving check-in with \(.applicationName)", "Check in with \(.applicationName)"],
+            shortTitle: "Driving Check-in",
+            systemImageName: "moon.fill"
+        )
     }
 }
