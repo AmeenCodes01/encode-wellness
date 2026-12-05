@@ -15,7 +15,7 @@ enum AppInfo { static let name = "DriftOff" }
 enum DriveDisplayState: Equatable {
     case good(servicesText: String)                 // e.g. "Services in 18 mi"
     case checkIn(servicesText: String)              // e.g. "Services in 9 mi"
-    case takeABreak(stopText: String)               // e.g. "Cafe · 5 min ahead"
+    case takeABreak(stopText: String)               // e.g. "Cafe 5 min ahead"
 }
 
 /// Optional notice bar on the drive screen. The app decides when to show it.
@@ -26,8 +26,8 @@ enum DriveNotice: Equatable {
     var text: String {
         switch self {
         case .autoStarted: return "Looks like you're driving. Started for you."
-        case .lowBattery(let p): return "Battery \(p)% · Plug in your phone"
-        case .weakSignal: return "Weak signal · Quiz paused"
+        case .lowBattery(let p): return "Battery \(p)%. Plug in your phone"
+        case .weakSignal: return "Weak signal, quiz paused"
         }
     }
     var icon: String {
@@ -58,7 +58,7 @@ enum DG {
     static let secondary = Color(hex: 0xC3B4DA)
     static let accent    = Color(hex: 0xFFC4DD)       // baby pink: primary, selected, Start Drive, Check-in screen
     static let onColor   = Color(hex: 0x1E1238)       // text on pink, rose, green
-    static let green     = Color(hex: 0x7EE3B8)       // services, Available, Live · Driving, call, switch on
+    static let green     = Color(hex: 0x7EE3B8)       // services, Available, Driving now, call, switch on
     static let breakBg   = Color(hex: 0xF06CA8)       // rose: Take a break screen, End Drive on Good
     static let danger    = Color(hex: 0xF06CA8)
     static let bannerBg  = Color(hex: 0x2D1D52)
@@ -192,7 +192,7 @@ struct Avatar: View {
 }
 
 /// Status dot. The label always shows next to it.
-/// Live · Driving = glowing green 14pt dot · Available = solid green dot · Off = hollow #5A616B ring.
+/// Driving now = glowing green 14pt dot, Available = solid green dot, Off = hollow #5A616B ring.
 struct Stud: View {
     let friend: Friend
     var body: some View {
@@ -209,7 +209,7 @@ struct Stud: View {
     }
 }
 
-func statusLabel(_ f: Friend) -> String { f.driving ? "Live · Driving" : (f.available ? "Available" : "Off") }
+func statusLabel(_ f: Friend) -> String { f.driving ? "Driving now" : (f.available ? "Available" : "Off") }
 
 struct SwitchRow: View {
     @Environment(\.moonrise) private var moon
@@ -724,7 +724,7 @@ struct FriendAlertBanner: View {
 
 struct DriveView: View {
     let state: DriveDisplayState
-    let elapsedText: String          // e.g. "Driving · 24 min"
+    let elapsedText: String          // e.g. "Driving for 24 min"
     let spokenLine: String           // the line the app is speaking now, shown as a caption
     let micOn: Bool
     var notice: DriveNotice? = nil
@@ -978,25 +978,25 @@ private let sampleFriends = [
              onDismissBanner: {}, onStartDrive: {}, onCall: { _ in }, onAddFriends: {}, onRetryFriends: {}, onSettings: {})
 }
 #Preview("Drive: Good") {
-    DriveView(state: .good(servicesText: "Services in 18 mi"), elapsedText: "Driving · 24 min",
+    DriveView(state: .good(servicesText: "Services in 18 mi"), elapsedText: "Driving for 24 min",
               spokenLine: "How sleepy do you feel right now, from 1, very alert, to 9, fighting sleep?", micOn: true, onTakeMeThere: {}, onEndDrive: {})
 }
 #Preview("Drive: Check-in") {
-    DriveView(state: .checkIn(servicesText: "Services in 9 mi"), elapsedText: "Driving · 51 min",
+    DriveView(state: .checkIn(servicesText: "Services in 9 mi"), elapsedText: "Driving for 51 min",
               spokenLine: "Quick one: who won the 2023 Cricket World Cup?", micOn: true, onTakeMeThere: {}, onEndDrive: {})
 }
 #Preview("Drive: Take a break") {
-    DriveView(state: .takeABreak(stopText: "Cafe · 5 min ahead"), elapsedText: "Driving · 1 h 12 min",
+    DriveView(state: .takeABreak(stopText: "Cafe 5 min ahead"), elapsedText: "Driving for 1 h 12 min",
               spokenLine: "Time for a break. There's a cafe 5 minutes ahead. Say 'take me there'.",
               micOn: true, onTakeMeThere: {}, onEndDrive: {})
 }
 #Preview("Drive: auto-started") {
-    DriveView(state: .good(servicesText: "Services in 18 mi"), elapsedText: "Driving · 1 min",
+    DriveView(state: .good(servicesText: "Services in 18 mi"), elapsedText: "Driving for 1 min",
               spokenLine: "Looks like you're driving, so I've started for you. If you're a passenger, tap I'm a passenger.",
               micOn: true, notice: .autoStarted, onTakeMeThere: {}, onEndDrive: {})
 }
 #Preview("Drive: low battery") {
-    DriveView(state: .checkIn(servicesText: "Services in 9 mi"), elapsedText: "Driving · 40 min",
+    DriveView(state: .checkIn(servicesText: "Services in 9 mi"), elapsedText: "Driving for 40 min",
               spokenLine: "Your battery is low. Please plug in your phone. If you feel tired, stop.",
               micOn: true, notice: .lowBattery(percent: 12), onTakeMeThere: {}, onEndDrive: {})
 }

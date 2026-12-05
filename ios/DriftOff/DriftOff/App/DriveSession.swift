@@ -25,14 +25,14 @@ final class DriveSession {
     var checkIns = 0
     var breaks = 0
     var breakActive = false
-    var breakText = "Cafe · 5 min ahead"
+    var breakText = "Cafe 5 min ahead"
     var summary: DriveSummary?
     var answers: [AnswerSample] = []
     var history: [DriveRecord] = []
     var currentRecordId: UUID?
 
     static let servicesText = "Services ahead"
-    static let placeholderStop = "Cafe · 5 min ahead"
+    static let placeholderStop = "Cafe 5 min ahead"
 
     var displayState: DriveDisplayState {
         if breakActive { return .takeABreak(stopText: breakText) }
@@ -54,8 +54,8 @@ final class DriveSession {
 
     func elapsedText(at date: Date) -> String {
         let minutes = Int(date.timeIntervalSince(startedAt ?? date) / 60)
-        if minutes >= 60 { return "Driving · \(minutes / 60) h \(minutes % 60) min" }
-        return "Driving · \(minutes) min"
+        if minutes >= 60 { return "Driving for \(minutes / 60) h \(minutes % 60) min" }
+        return "Driving for \(minutes) min"
     }
 
     func takeMeThere() {
@@ -92,7 +92,7 @@ final class DriveSession {
     private func showBreak(_ stop: RestStop?) {
         breakActive = true
         if let stop {
-            breakText = "\(stop.category.prefix(1).uppercased() + stop.category.dropFirst()) · \(stop.etaMinutes) min ahead"
+            breakText = "\(stop.category.prefix(1).uppercased() + stop.category.dropFirst()) \(stop.etaMinutes) min ahead"
         } else {
             breakText = Self.placeholderStop
         }
