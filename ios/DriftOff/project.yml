@@ -1,0 +1,61 @@
+name: DriftOff
+options:
+  bundleIdPrefix: ch.driftoff
+  deploymentTarget:
+    iOS: "18.0"
+packages:
+  WebRTC:
+    url: https://github.com/stasel/WebRTC
+    from: 158.0.0
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    DEVELOPMENT_TEAM: 4T5GNBK59X
+    CODE_SIGN_STYLE: Automatic
+targets:
+  DriftOff:
+    type: application
+    platform: iOS
+    sources:
+      - DriftOff
+    dependencies:
+      - target: DriftOffControls
+      - package: WebRTC
+    entitlements:
+      path: DriftOff/DriftOff.entitlements
+      properties:
+        com.apple.developer.healthkit: true
+        com.apple.developer.healthkit.access: []
+    info:
+      path: DriftOff/Info.plist
+      properties:
+        CFBundleDisplayName: DriftOff
+        UILaunchScreen: {}
+        UIUserInterfaceStyle: Dark
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UIBackgroundModes: [audio]
+        NSMicrophoneUsageDescription: DriftOff listens to your answers during the drive quiz.
+        NSSpeechRecognitionUsageDescription: Your spoken answers are turned into text for the quiz.
+        NSHealthShareUsageDescription: Sleep and heart rate help estimate how alert you are.
+        NSLocationWhenInUseUsageDescription: Used to find cafes and rest stops near you.
+        NSContactsUsageDescription: Pick the friends who see when you start driving.
+        API_BASE_URL: "https://b8db-193-221-143-82.ngrok-free.app"
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: ch.driftoff.app
+  DriftOffControls:
+    type: app-extension
+    platform: iOS
+    sources:
+      - DriftOffControls
+      - DriftOff/Intents/StartDriveIntent.swift
+    info:
+      path: DriftOffControls/Info.plist
+      properties:
+        CFBundleDisplayName: DriftOff Controls
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: ch.driftoff.app.controls
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: CONTROL_EXTENSION
