@@ -61,7 +61,7 @@ All JSON. Header `Authorization: Bearer <token>` on every call except register.
 
 | Method | Path | Body | Returns |
 |---|---|---|---|
-| POST | `/users` | `{name, phone, topics: [String]}` | `{userId, token}` |
+| POST | `/users` | `{name, phone, topics: [String]}` | `{userId, token}` (an already registered phone gets a new token for the same account) |
 | PUT | `/me/status` | `{available: Bool}` | `{ok: true}` |
 | PUT | `/me/friends` | `{phones: [String]}` | `{friends: [Friend], notOnApp: [String]}` |
 | PUT | `/me/settings` | `{notifyFriends: Bool, topics: [String]}` | `{ok: true}` |

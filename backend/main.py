@@ -317,7 +317,12 @@ if WEB_DIR.is_dir():
 def register(body: RegisterIn):
     phone = normalize_phone(body.phone)
     if phone in phones:
-        raise HTTPException(409, "phone already registered")
+        # Re-register (app lost its token): same account, friends and status kept, new token issued.
+        # shortcut: no phone verification, so anyone knowing a number gets its account; add SMS OTP beyond the demo.
+        uid, token = phones[phone], secrets.token_urlsafe(24)
+        users[uid]["name"], users[uid]["topics"] = body.name.strip(), clean_topics(body.topics)
+        tokens[token] = uid
+        return {"userId": uid, "token": token}
     uid, token = "u_" + secrets.token_hex(6), secrets.token_urlsafe(24)
     users[uid] = {"userId": uid, "name": body.name.strip(), "phone": phone, "topics": clean_topics(body.topics),
                   "available": True, "driving": False, "notifyFriends": True,

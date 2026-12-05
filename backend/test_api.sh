@@ -32,7 +32,11 @@ B_=$(req POST /users '' '{"name":"Sara","phone":"+447700900002","topics":["music
 check "register B" '.token' "$B_"
 TB=$(echo "$B_" | jq -r .token)
 
-check "duplicate phone -> 409" '. == 409' "$(code POST /users '' '{"name":"X","phone":"+447700900001"}')"
+AID=$(echo "$A" | jq -r .userId)
+R=$(req POST /users '' '{"name":"Ameen","phone":"+447700900001","topics":["football","space"]}')
+check "re-register same phone -> same user, new token" ".userId == \"$AID\" and .token != \"$TA\"" "$R"
+check "old token still works" '.friends|type=="array"' "$(req GET /friends "$TA" '')"
+check "new token works" '.friends|type=="array"' "$(req GET /friends "$(echo "$R" | jq -r .token)" '')"
 check "bad phone -> 400" '. == 400' "$(code POST /users '' '{"name":"X","phone":"abc"}')"
 check "no token -> 401" '. == 401' "$(code GET /friends '')"
 
