@@ -209,6 +209,12 @@ final class DriveSession {
             let opener = started.firstQuestion.isEmpty ? "Hi! Let's keep you sharp. What's the best thing that happened to you this week?" : started.firstQuestion
             await runTextLoop(api: api, driveId: started.driveId, firstLine: opener)
         } catch is CancellationError {
+        } catch let error where !(error is URLError) {
+            // Server answered with an error (not a network problem): don't pretend we're offline.
+            errorMessage = error.localizedDescription
+            try? voice.activateSession()
+            await say("I couldn't start the drive. Check the connection and try again.")
+            phase = .idle
         } catch {
             // Server unreachable: run the drive offline (camera, alarms and built-in questions all work on the phone).
             errorMessage = error.localizedDescription
@@ -411,6 +417,15 @@ final class DriveSession {
                     await offerRestSpoken()
                 }
                 line = turn.reply.isEmpty ? "Tell me more." : turn.reply
+            } catch let error where driveId != "offline" && !(error is URLError) {
+                // Server error (e.g. drive lost after a restart): original behaviour, give up after 3.
+                failures += 1
+                errorMessage = error.localizedDescription
+                if failures >= 3 {
+                    await say("I lost the connection. Drive safely, and stop if you feel tired.")
+                    break
+                }
+                line = "Sorry, I missed that. Can you say it again?"
             } catch {
                 // No network: keep the driver engaged with built-in questions and score on the phone.
                 failures += 1
