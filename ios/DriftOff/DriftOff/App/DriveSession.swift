@@ -70,8 +70,11 @@ final class DriveSession {
     }
 
     func announceNavigation(_ instruction: String) {
-        guard isRealtime else { return }
-        realtime?.say("(system) Navigation update. Tell the driver only this, in one short sentence: \(instruction).")
+        if isRealtime {
+            realtime?.say("(system) Navigation update. Tell the driver only this, in one short sentence: \(instruction).")
+        } else {
+            Task { await voice.speak(instruction) }
+        }
     }
 
     func openInAppleMaps() {
@@ -87,18 +90,22 @@ final class DriveSession {
         }
     }
 
+    private var demoTask: Task<Void, Never>?
+
     func demoBreak() {
-        Task {
-            lastRestOffer = Date()
+        guard driveId != nil else { return }
+        demoTask?.cancel()
+        demoTask = Task {
             if isRealtime {
                 await announceRestRealtime()
             } else {
+                restStop = nil
                 showBreak(nil)
-                if let location = await LocationProvider.shared.currentLocation(),
-                   let stop = await RestStopFinder.nearest(to: location) {
-                    restStop = stop
-                    showBreak(stop)
-                }
+                guard let location = await LocationProvider.shared.currentLocation(),
+                      let stop = await RestStopFinder.nearest(to: location),
+                      !Task.isCancelled, driveId != nil else { return }
+                restStop = stop
+                showBreak(stop)
             }
         }
     }
@@ -154,6 +161,8 @@ final class DriveSession {
         lastRestOffer = nil
         startedAt = Date()
         restOfferAt = nil
+        navigatingTo = nil
+        restStop = nil
         questions = 0
         checkIns = 0
         breaks = 0
@@ -177,10 +186,19 @@ final class DriveSession {
         realtime?.disconnect()
         realtime = nil
         voice.deactivateSession()
+        demoTask?.cancel()
+        demoTask = nil
+        navigatingTo = nil
+        restOfferAt = nil
         let elapsed = Date().timeIntervalSince(startedAt ?? Date()) / 60
-        let record = DriveRecord(id: UUID(), endedAt: Date(), minutes: elapsed)
-        history = DriveHistory.append(record)
-        currentRecordId = record.id
+        if driveId != nil {
+            let record = DriveRecord(id: UUID(), endedAt: Date(), minutes: elapsed)
+            history = DriveHistory.append(record)
+            currentRecordId = record.id
+        } else {
+            history = DriveHistory.load()
+            currentRecordId = nil
+        }
         summary = DriveSummary(minutes: Int(elapsed.rounded()), breaks: breaks, checkIns: checkIns, questions: questions)
         if let driveId { try? await api.endDrive(driveId: driveId) }
         driveId = nil
@@ -262,13 +280,13 @@ final class DriveSession {
     private func handleDriverSaid(_ text: String, responseMs: Int) async {
         guard let api, let driveId else { return }
         lastHeard = text
-        if let offeredAt = restOfferAt, Date().timeIntervalSince(offeredAt) < 60 {
-            if Self.isYes(text) {
-                restOfferAt = nil
+        if navigatingTo != nil, Self.isNavigationExit(text) {
+            arrivedAtStop()
+        } else if let offeredAt = restOfferAt {
+            restOfferAt = nil
+            if Date().timeIntervalSince(offeredAt) < 60, restStop != nil, Self.isYes(text) {
                 realtime?.say("(system) The driver agreed. Say in one short sentence that the route is on screen and you'll read out the turns.")
                 takeMeThere()
-            } else if Self.isNo(text) {
-                restOfferAt = nil
             }
         }
         do {
@@ -285,11 +303,13 @@ final class DriveSession {
     }
 
     private func announceRestRealtime() async {
+        restStop = nil
+        restOfferAt = nil
         showBreak(nil)
         guard let location = await LocationProvider.shared.currentLocation(),
-              let stop = await RestStopFinder.nearest(to: location) else {
-            realtime?.say("(system) Tell the driver there's a cafe 5 minutes ahead, suggest a break. Ask if they want directions.")
-            restOfferAt = Date()
+              let stop = await RestStopFinder.nearest(to: location),
+              driveId != nil else {
+            realtime?.say("(system) Tell the driver they sound tired and should take a break at the next safe place to stop.")
             return
         }
         restStop = stop
@@ -308,6 +328,9 @@ final class DriveSession {
         var line = firstLine
         var failures = 0
         while !Task.isCancelled {
+            while navigatingTo != nil, !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(500))
+            }
             await say(line)
             guard !Task.isCancelled else { break }
             phase = .listening
@@ -361,6 +384,7 @@ final class DriveSession {
                     lastRestOffer = Date()
                     await announceRestRealtime()
                 } else {
+                    restStop = nil
                     showBreak(nil)  // the text loop speaks the offer on its next turn
                 }
             } catch {
@@ -377,6 +401,7 @@ final class DriveSession {
     private func offerRestSpoken() async {
         lastRestOffer = Date()
         phase = .offeringRest
+        restStop = nil
         showBreak(nil)
         guard let location = await LocationProvider.shared.currentLocation(),
               let stop = await RestStopFinder.nearest(to: location) else {
@@ -413,8 +438,13 @@ final class DriveSession {
 
     static func isYes(_ text: String) -> Bool {
         let words = words(text)
-        return !words.isDisjoint(with: ["yes", "yeah", "yep", "sure", "ok", "okay", "please", "alright", "stop", "directions", "go"])
+        return !words.isDisjoint(with: ["yes", "yeah", "yep", "sure", "ok", "okay", "please", "alright"])
             && words.isDisjoint(with: negations)
+    }
+
+    static func isNavigationExit(_ text: String) -> Bool {
+        let words = words(text)
+        return !words.isDisjoint(with: ["arrived", "cancel", "here"]) || (words.contains("stop") && words.contains("navigation"))
     }
 
     static func isNo(_ text: String) -> Bool {

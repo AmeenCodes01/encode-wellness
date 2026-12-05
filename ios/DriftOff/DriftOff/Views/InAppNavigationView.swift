@@ -13,6 +13,9 @@ struct InAppNavigationView: View {
     @State private var stepIndex = 0
     @State private var distanceToTurn: CLLocationDistance?
     @State private var remaining: TimeInterval?
+    @State private var routeFailed = false
+    @State private var closestToTurn: CLLocationDistance = .infinity
+    @State private var arrived = false
 
     var body: some View {
         ZStack {
@@ -30,6 +33,18 @@ struct InAppNavigationView: View {
             .ignoresSafeArea()
 
             VStack(spacing: 12) {
+                HStack {
+                    Spacer()
+                    Button(action: onArrived) {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 18, weight: .bold))
+                            .foregroundStyle(DG.text)
+                            .frame(width: 48, height: 48)
+                            .background(DG.bg.opacity(0.94))
+                            .clipShape(Circle())
+                    }
+                    .accessibilityLabel("Close navigation")
+                }
                 instructionBanner
                 Spacer()
                 bottomCard
@@ -108,6 +123,7 @@ struct InAppNavigationView: View {
     }
 
     private var nextInstruction: String {
+        if routeFailed { return "No route found. Tap Apple Maps for directions." }
         guard route != nil else { return "Finding the route…" }
         let next = stepIndex + 1
         if next < steps.count, !steps[next].instructions.isEmpty { return steps[next].instructions }
@@ -138,6 +154,11 @@ struct InAppNavigationView: View {
         route = try? await MKDirections(request: request).calculate().routes.first
         remaining = route?.expectedTravelTime
         stepIndex = 0
+        if route == nil {
+            routeFailed = true
+            onStepChanged("I couldn't find a route there. Use Apple Maps, or stop at the next safe place")
+            return
+        }
         onStepChanged(nextInstruction)
 
         do {
@@ -149,13 +170,26 @@ struct InAppNavigationView: View {
     }
 
     private func advance(with location: CLLocation) {
-        guard route != nil, !steps.isEmpty else { return }
+        guard route != nil, !steps.isEmpty, !arrived else { return }
+        let destination = CLLocation(latitude: stop.mapItem.placemark.coordinate.latitude, longitude: stop.mapItem.placemark.coordinate.longitude)
+        if location.distance(from: destination) < 40 {
+            arrived = true
+            onArrived()
+            return
+        }
         var index = min(stepIndex, steps.count - 1)
         var distance = Self.distance(from: location, toEndOf: steps[index])
-        while distance < 30, index < steps.count - 1 {
-            index += 1
-            distance = Self.distance(from: location, toEndOf: steps[index])
+        let passedTurn = closestToTurn < 150 && distance > closestToTurn + 40
+        let speedSlack = max(40, location.speed > 0 ? location.speed * 1.5 : 40)
+        if distance < speedSlack || passedTurn {
+            while index < steps.count - 1 {
+                index += 1
+                distance = Self.distance(from: location, toEndOf: steps[index])
+                if distance >= speedSlack { break }
+            }
+            closestToTurn = .infinity
         }
+        closestToTurn = min(closestToTurn, distance)
         distanceToTurn = distance
         let left = steps[index...].dropFirst().reduce(distance) { $0 + $1.distance }
         if let route, route.distance > 0 {
