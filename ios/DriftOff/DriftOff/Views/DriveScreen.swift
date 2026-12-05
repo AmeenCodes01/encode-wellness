@@ -28,6 +28,15 @@ struct DriveScreen: View {
                 }
             }
         }
+        .fullScreenCover(item: Binding(get: { drive.navigatingTo }, set: { drive.navigatingTo = $0 })) { stop in
+            InAppNavigationView(
+                stop: stop,
+                onStepChanged: { drive.announceNavigation($0) },
+                onOpenAppleMaps: { drive.openInAppleMaps() },
+                onArrived: { drive.arrivedAtStop() }
+            )
+            .buttonStyle(.plain)
+        }
         .onAppear { UIApplication.shared.isIdleTimerDisabled = true }
         .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
     }

@@ -83,6 +83,7 @@ enum AppFont {
     static func regular(_ size: CGFloat, relativeTo style: Font.TextStyle = .body) -> Font { .custom("NunitoSans-Regular", size: size, relativeTo: style) }
     static func semibold(_ size: CGFloat, relativeTo style: Font.TextStyle = .body) -> Font { .custom("NunitoSans-SemiBold", size: size, relativeTo: style) }
     static func bold(_ size: CGFloat, relativeTo style: Font.TextStyle = .body) -> Font { .custom("NunitoSans-ExtraBold", size: size, relativeTo: style) }
+    static func wordmark(_ size: CGFloat) -> Font { .system(size: size, weight: .black, design: .rounded) }
     static func title(_ size: CGFloat) -> Font { .custom("Fraunces72ptSuperSoft-Black", size: size, relativeTo: .largeTitle) }
     /// Fixed size (ignores Dynamic Type), for the drive screen.
     static func fixed(_ size: CGFloat) -> Font { .custom("NunitoSans-ExtraBold", fixedSize: size) }
@@ -326,7 +327,7 @@ struct LanguageView: View {
     var body: some View {
         OnboardingScaffold(step: 1, title: "Choose your language",
                            subtitle: "The app will talk to you in this language.") {
-            HStack(spacing: 10) { MoonMark(size: 26); Text(AppInfo.name).font(AppFont.title(22)).foregroundStyle(MR.text) }
+            HStack(spacing: 10) { MoonMark(size: 26); Text(AppInfo.name).font(AppFont.wordmark(22)).foregroundStyle(MR.text) }
             ScrollView {
                 LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
                     ForEach(DG.languages, id: \.self) { lang in
@@ -585,7 +586,7 @@ struct HomeView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 HStack {
-                    HStack(spacing: 10) { MoonMark(size: 30); Text(AppInfo.name).font(AppFont.title(36)).foregroundStyle(DG.text) }
+                    HStack(spacing: 10) { MoonMark(size: 30); Text(AppInfo.name).font(AppFont.wordmark(36)).foregroundStyle(DG.text) }
                     Spacer()
                     Button(action: onSettings) {
                         Image(systemName: "gearshape.fill").frame(width: DG.minTap, height: DG.minTap)

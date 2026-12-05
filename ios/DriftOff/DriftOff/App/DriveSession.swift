@@ -58,12 +58,32 @@ final class DriveSession {
         return "Driving for \(minutes) min"
     }
 
+    var navigatingTo: RestStop?
+
     func takeMeThere() {
         breaks += 1
         if let restStop {
-            restStop.openDirections()
+            navigatingTo = restStop
         } else if let url = URL(string: "maps://?q=cafe") {
             UIApplication.shared.open(url)
+        }
+    }
+
+    func announceNavigation(_ instruction: String) {
+        guard isRealtime else { return }
+        realtime?.say("(system) Navigation update. Tell the driver only this, in one short sentence: \(instruction).")
+    }
+
+    func openInAppleMaps() {
+        navigatingTo?.openDirections()
+    }
+
+    func arrivedAtStop() {
+        navigatingTo = nil
+        breakActive = false
+        restOfferAt = nil
+        if isRealtime {
+            realtime?.say("(system) The driver arrived at the rest stop. Tell them to enjoy the break, stretch and get some fresh air, and that you'll be here when they continue.")
         }
     }
 
@@ -245,7 +265,7 @@ final class DriveSession {
         if let offeredAt = restOfferAt, Date().timeIntervalSince(offeredAt) < 60 {
             if Self.isYes(text) {
                 restOfferAt = nil
-                realtime?.say("(system) The driver agreed. Say in one short sentence that directions are now open in Maps and to drive safely.")
+                realtime?.say("(system) The driver agreed. Say in one short sentence that the route is on screen and you'll read out the turns.")
                 takeMeThere()
             } else if Self.isNo(text) {
                 restOfferAt = nil
@@ -370,9 +390,9 @@ final class DriveSession {
         phase = .listening
         let answer = await voice.listen()
         if Self.isYes(answer.text) {
-            await say("Great. Opening directions now.")
+            await say("Great. The route is on your screen now.")
             breaks += 1
-            stop.openDirections()
+            navigatingTo = stop
         } else {
             await say("Okay. Let's keep going, but please stop if you feel sleepy.")
         }
