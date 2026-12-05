@@ -1,0 +1,311 @@
+import Foundation
+import Observation
+import UIKit
+
+@MainActor
+@Observable
+final class DriveSession {
+    enum Phase: String {
+        case idle, starting, speaking, listening, thinking, offeringRest
+    }
+
+    var isPresented = false
+    var phase: Phase = .idle
+    var driveId: String?
+    var isRealtime = false
+    var currentLine = ""
+    var lastHeard = ""
+    var alertness: Double = 1
+    var restStop: RestStop?
+    var errorMessage: String?
+
+    var restOfferCooldown: TimeInterval = 10 * 60
+    var startedAt: Date?
+    var questions = 0
+    var checkIns = 0
+    var breaks = 0
+    var breakActive = false
+    var breakText = "Cafe · 5 min ahead"
+    var summary: DriveSummary?
+
+    static let servicesText = "Services ahead"
+    static let placeholderStop = "Cafe · 5 min ahead"
+
+    var displayState: DriveDisplayState {
+        if breakActive { return .takeABreak(stopText: breakText) }
+        return alertness >= 0.6 ? .good(servicesText: Self.servicesText) : .checkIn(servicesText: Self.servicesText)
+    }
+
+    var micOn: Bool { phase != .idle }
+
+    var spokenLine: String {
+        switch phase {
+        case .starting: return "Connecting your co-driver…"
+        case .speaking: return isRealtime ? "Speaking…" : currentLine
+        case .listening: return "Listening…"
+        case .thinking: return "Thinking…"
+        case .offeringRest: return "Finding a stop nearby…"
+        case .idle: return errorMessage ?? "Paused"
+        }
+    }
+
+    func elapsedText(at date: Date) -> String {
+        let minutes = Int(date.timeIntervalSince(startedAt ?? date) / 60)
+        if minutes >= 60 { return "Driving · \(minutes / 60) h \(minutes % 60) min" }
+        return "Driving · \(minutes) min"
+    }
+
+    func takeMeThere() {
+        breaks += 1
+        if let restStop {
+            restStop.openDirections()
+        } else if let url = URL(string: "maps://?q=cafe") {
+            UIApplication.shared.open(url)
+        }
+    }
+
+    func dismissSummary() {
+        summary = nil
+        isPresented = false
+    }
+
+    private func apply(_ turn: TurnResponse, answered: Bool) {
+        if answered { questions += 1 }
+        let wasGood = alertness >= 0.6
+        alertness = turn.alertness
+        if turn.alertness >= 0.6 {
+            breakActive = false
+        } else if wasGood && !breakActive && !turn.suggestRest {
+            checkIns += 1
+        }
+    }
+
+    private func showBreak(_ stop: RestStop?) {
+        breakActive = true
+        if let stop {
+            breakText = "\(stop.category.prefix(1).uppercased() + stop.category.dropFirst()) · \(stop.etaMinutes) min ahead"
+        } else {
+            breakText = Self.placeholderStop
+        }
+    }
+
+    private let voice = VoiceLoop()
+    private var realtime: RealtimeVoice?
+    private var loopTask: Task<Void, Never>?
+    private var lastRestOffer: Date?
+    private var api: DriftOffAPI?
+    private var reconnecting = false
+
+    func start(api: DriftOffAPI) {
+        guard loopTask == nil, driveId == nil else { return }
+        self.api = api
+        isPresented = true
+        errorMessage = nil
+        restStop = nil
+        alertness = 1
+        lastRestOffer = nil
+        startedAt = Date()
+        questions = 0
+        checkIns = 0
+        breaks = 0
+        breakActive = false
+        breakText = Self.placeholderStop
+        summary = nil
+        loopTask = Task { await begin(api: api) }
+    }
+
+    func end(api: DriftOffAPI) async {
+        loopTask?.cancel()
+        loopTask = nil
+        realtime?.onState = nil
+        realtime?.onDriverSaid = nil
+        realtime?.disconnect()
+        realtime = nil
+        voice.deactivateSession()
+        let minutes = Int((Date().timeIntervalSince(startedAt ?? Date()) / 60).rounded())
+        summary = DriveSummary(minutes: minutes, breaks: breaks, checkIns: checkIns, questions: questions)
+        if let driveId { try? await api.endDrive(driveId: driveId) }
+        driveId = nil
+        isRealtime = false
+        phase = .idle
+        currentLine = ""
+        lastHeard = ""
+        breakActive = false
+    }
+
+    private func begin(api: DriftOffAPI) async {
+        phase = .starting
+        do {
+            let baseline = await HealthService.shared.baseline()
+            let started = try await api.startDrive(baseline: baseline)
+            driveId = started.driveId
+            if let session = started.realtime, await connectRealtime(session) {
+                loopTask = nil
+                return
+            }
+            let opener = started.firstQuestion.isEmpty ? "Hi! Let's keep you sharp. What's the best thing that happened to you this week?" : started.firstQuestion
+            await runTextLoop(api: api, driveId: started.driveId, firstLine: opener)
+        } catch is CancellationError {
+        } catch {
+            errorMessage = error.localizedDescription
+            try? voice.activateSession()
+            await say("I couldn't start the drive. Check the connection and try again.")
+            phase = .idle
+        }
+    }
+
+    private func connectRealtime(_ session: Realtime) async -> Bool {
+        let voice = RealtimeVoice()
+        voice.onState = { [weak self] state in
+            Task { @MainActor in self?.handleRealtimeState(state) }
+        }
+        voice.onDriverSaid = { [weak self] text, ms in
+            Task { @MainActor in await self?.handleDriverSaid(text, responseMs: ms) }
+        }
+        do {
+            try await voice.connect(clientSecret: session.clientSecret)
+            realtime = voice
+            isRealtime = true
+            currentLine = "Your co-driver is on"
+            return true
+        } catch {
+            voice.disconnect()
+            errorMessage = "\(error)"
+            return false
+        }
+    }
+
+    private func handleRealtimeState(_ state: String) {
+        switch state {
+        case "connecting": phase = .starting
+        case "speaking": phase = .speaking
+        case "listening": phase = .listening
+        case "ended": break
+        default:
+            if state.hasPrefix("error") {
+                errorMessage = state
+                if state.contains("connection lost") { Task { await reconnect() } }
+            }
+        }
+    }
+
+    private func reconnect() async {
+        guard !reconnecting, let api, let driveId, realtime != nil else { return }
+        reconnecting = true
+        defer { reconnecting = false }
+        realtime?.onState = nil
+        realtime?.disconnect()
+        realtime = nil
+        if let session = try? await api.realtimeToken(driveId: driveId), await connectRealtime(session) { return }
+        isRealtime = false
+        loopTask = Task { await runTextLoop(api: api, driveId: driveId, firstLine: "We lost the live voice. Let's keep going. What's on your mind right now?") }
+    }
+
+    private func handleDriverSaid(_ text: String, responseMs: Int) async {
+        guard let api, let driveId else { return }
+        lastHeard = text
+        do {
+            let signals = await HealthService.shared.current()
+            let turn = try await api.turn(driveId: driveId, userText: text, responseMs: responseMs, signals: signals)
+            apply(turn, answered: !text.isEmpty)
+            if turn.suggestRest, canOfferRest {
+                lastRestOffer = Date()
+                await announceRestRealtime()
+            }
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private func announceRestRealtime() async {
+        showBreak(nil)
+        guard let location = await LocationProvider.shared.currentLocation(),
+              let stop = await RestStopFinder.nearest(to: location) else {
+            realtime?.say("(system) Tell the driver there's a cafe 5 minutes ahead, suggest a break.")
+            return
+        }
+        restStop = stop
+        showBreak(stop)
+        let minutes = stop.etaMinutes == 1 ? "1 minute" : "\(stop.etaMinutes) minutes"
+        realtime?.say("(system) Tell the driver: there is a \(stop.category), \(stop.name), \(minutes) ahead, suggest a break.")
+    }
+
+    private func runTextLoop(api: DriftOffAPI, driveId: String, firstLine: String) async {
+        do {
+            try voice.activateSession()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+        var line = firstLine
+        var failures = 0
+        while !Task.isCancelled {
+            await say(line)
+            guard !Task.isCancelled else { break }
+            phase = .listening
+            let heard = await voice.listen()
+            lastHeard = heard.text
+            guard !Task.isCancelled else { break }
+            phase = .thinking
+            do {
+                let signals = await HealthService.shared.current()
+                let turn = try await api.turn(driveId: driveId, userText: heard.text, responseMs: heard.responseMs, signals: signals)
+                failures = 0
+                apply(turn, answered: !heard.text.isEmpty)
+                if turn.suggestRest, canOfferRest {
+                    await offerRestSpoken()
+                }
+                line = turn.reply.isEmpty ? "Tell me more." : turn.reply
+            } catch {
+                failures += 1
+                errorMessage = error.localizedDescription
+                if failures >= 3 {
+                    await say("I lost the connection. Drive safely, and stop if you feel tired.")
+                    break
+                }
+                line = "Sorry, I missed that. Can you say it again?"
+            }
+        }
+        if !Task.isCancelled { phase = .idle }
+    }
+
+    private var canOfferRest: Bool {
+        guard let lastRestOffer else { return true }
+        return Date().timeIntervalSince(lastRestOffer) > restOfferCooldown
+    }
+
+    private func offerRestSpoken() async {
+        lastRestOffer = Date()
+        phase = .offeringRest
+        showBreak(nil)
+        guard let location = await LocationProvider.shared.currentLocation(),
+              let stop = await RestStopFinder.nearest(to: location) else {
+            await say("You sound tired. Please take a break at the next safe place.")
+            return
+        }
+        restStop = stop
+        showBreak(stop)
+        let minutes = stop.etaMinutes == 1 ? "1 minute" : "\(stop.etaMinutes) minutes"
+        await say("There's a \(stop.category), \(stop.name), \(minutes) ahead. Want to stop there?")
+        phase = .listening
+        let answer = await voice.listen()
+        if Self.isYes(answer.text) {
+            await say("Great. Opening directions now.")
+            breaks += 1
+            stop.openDirections()
+        } else {
+            await say("Okay. Let's keep going, but please stop if you feel sleepy.")
+        }
+    }
+
+    private func say(_ text: String) async {
+        currentLine = text
+        phase = .speaking
+        await voice.speak(text)
+    }
+
+    static func isYes(_ text: String) -> Bool {
+        let words = Set(text.lowercased().split(whereSeparator: { !$0.isLetter }).map(String.init))
+        return !words.isDisjoint(with: ["yes", "yeah", "yep", "sure", "ok", "okay", "please", "alright", "stop"])
+            && !words.contains("no")
+    }
+}
