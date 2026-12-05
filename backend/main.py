@@ -253,8 +253,9 @@ Never encourage driving while tired; if they say they are very tired, tell them 
 If you are told about a rest stop, tell the driver about it warmly and suggest a break."""
 
 BREAK_NOTE = """
-IMPORTANT: the driver has been told to stop for a break. Pause the quiz, keep replies short and calm,
-remind them about stopping, and ask whether they've pulled over. Never talk them out of stopping."""
+IMPORTANT: the driver has been told to stop for a break. Keep the quiz going with quick, easy questions so they
+stay awake until they get there, and after every answer or two remind them about the stop and ask whether they've
+pulled over yet. Never talk them out of stopping."""
 
 SYSTEM_PROMPT = PERSONA + """
 Current alertness estimate: {alertness:.2f} (0 asleep, 1 alert). Below 0.5, be more energetic and ask easier, quicker questions.
