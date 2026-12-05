@@ -67,6 +67,22 @@ final class DriveSession {
         }
     }
 
+    func demoBreak() {
+        Task {
+            lastRestOffer = Date()
+            if isRealtime {
+                await announceRestRealtime()
+            } else {
+                showBreak(nil)
+                if let location = await LocationProvider.shared.currentLocation(),
+                   let stop = await RestStopFinder.nearest(to: location) {
+                    restStop = stop
+                    showBreak(stop)
+                }
+            }
+        }
+    }
+
     func dismissSummary() {
         summary = nil
         isPresented = false

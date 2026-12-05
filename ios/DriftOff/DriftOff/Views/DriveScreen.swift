@@ -22,7 +22,8 @@ struct DriveScreen: View {
                         micOn: drive.micOn,
                         onTakeMeThere: { drive.takeMeThere() },
                         onEndDrive: { Task { await drive.end(api: app.api) } },
-                        breakMap: drive.restStop.map { AnyView(RestStopMap(stop: $0)) }
+                        breakMap: drive.restStop.map { AnyView(RestStopMap(stop: $0)) },
+                        onDemoBreak: { drive.demoBreak() }
                     )
                 }
             }

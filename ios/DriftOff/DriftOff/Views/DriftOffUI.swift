@@ -732,6 +732,7 @@ struct DriveView: View {
     let onTakeMeThere: () -> Void
     let onEndDrive: () -> Void
     var breakMap: AnyView? = nil
+    var onDemoBreak: (() -> Void)? = nil
 
     private var bg: Color {
         switch state { case .good: return DG.bg; case .checkIn: return DG.accent; case .takeABreak: return DG.breakBg }
@@ -753,6 +754,7 @@ struct DriveView: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
                 Text(elapsedText).font(AppFont.fixed(17)).foregroundStyle(sub)
+                    .onLongPressGesture(minimumDuration: 2) { onDemoBreak?() }
                 Spacer()
                 if micOn {
                     Label("Mic on", systemImage: "mic.fill").font(AppFont.fixed(14))
