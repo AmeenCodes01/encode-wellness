@@ -319,7 +319,7 @@ final class DriveSession {
             guard !Task.isCancelled, let driveId, face.snapshot() != nil else { continue }
             do {
                 let turn = try await api.signals(driveId: driveId, signals: await currentSignals())
-                apply(turn, answered: false)
+                apply(turn, answered: false, responseMs: 0)
                 guard turn.suggestRest, canOfferRest else { continue }
                 if isRealtime {
                     lastRestOffer = Date()
