@@ -731,6 +731,7 @@ struct DriveView: View {
     var onPassenger: () -> Void = {}   // only for .autoStarted
     let onTakeMeThere: () -> Void
     let onEndDrive: () -> Void
+    var breakMap: AnyView? = nil
 
     private var bg: Color {
         switch state { case .good: return DG.bg; case .checkIn: return DG.accent; case .takeABreak: return DG.breakBg }
@@ -783,6 +784,9 @@ struct DriveView: View {
                 .accessibilityAddTraits(.isHeader)
             Text(detail).font(.custom("NunitoSans-ExtraBold", fixedSize: 26)).foregroundStyle(isGood ? DG.green : sub)
             Label(spokenLine, systemImage: "speaker.wave.2.fill").font(.custom("NunitoSans-SemiBold", fixedSize: 15)).foregroundStyle(sub)
+            if isBreak, let breakMap {
+                breakMap
+            }
             Spacer()
             if isBreak {
                 Button(action: onTakeMeThere) {

@@ -21,7 +21,8 @@ struct DriveScreen: View {
                         spokenLine: drive.spokenLine,
                         micOn: drive.micOn,
                         onTakeMeThere: { drive.takeMeThere() },
-                        onEndDrive: { Task { await drive.end(api: app.api) } }
+                        onEndDrive: { Task { await drive.end(api: app.api) } },
+                        breakMap: drive.restStop.map { AnyView(RestStopMap(stop: $0)) }
                     )
                 }
             }
