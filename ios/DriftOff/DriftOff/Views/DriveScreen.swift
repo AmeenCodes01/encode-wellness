@@ -8,7 +8,9 @@ struct DriveScreen: View {
     var body: some View {
         Group {
             if let summary = drive.summary {
-                DriveSummaryView(summary: summary) { drive.dismissSummary() }
+                DriveSummaryView(summary: summary, onDone: { drive.dismissSummary() }) {
+                    DriveCharts(history: drive.history, currentId: drive.currentRecordId, answers: drive.answers)
+                }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(DG.bg.ignoresSafeArea())
             } else {

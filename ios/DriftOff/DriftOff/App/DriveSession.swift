@@ -27,6 +27,9 @@ final class DriveSession {
     var breakActive = false
     var breakText = "Cafe · 5 min ahead"
     var summary: DriveSummary?
+    var answers: [AnswerSample] = []
+    var history: [DriveRecord] = []
+    var currentRecordId: UUID?
 
     static let servicesText = "Services ahead"
     static let placeholderStop = "Cafe · 5 min ahead"
@@ -69,8 +72,14 @@ final class DriveSession {
         isPresented = false
     }
 
-    private func apply(_ turn: TurnResponse, answered: Bool) {
-        if answered { questions += 1 }
+    private func apply(_ turn: TurnResponse, answered: Bool, responseMs: Int) {
+        if answered {
+            questions += 1
+            if responseMs > 0 {
+                let minute = Date().timeIntervalSince(startedAt ?? Date()) / 60
+                answers.append(AnswerSample(index: answers.count + 1, minute: minute, seconds: Double(responseMs) / 1000, alertness: turn.alertness))
+            }
+        }
         let wasGood = alertness >= 0.6
         alertness = turn.alertness
         if turn.alertness >= 0.6 {
@@ -93,6 +102,7 @@ final class DriveSession {
     private var realtime: RealtimeVoice?
     private var loopTask: Task<Void, Never>?
     private var lastRestOffer: Date?
+    private var restOfferAt: Date?
     private var api: DriftOffAPI?
     private var reconnecting = false
 
@@ -105,12 +115,14 @@ final class DriveSession {
         alertness = 1
         lastRestOffer = nil
         startedAt = Date()
+        restOfferAt = nil
         questions = 0
         checkIns = 0
         breaks = 0
         breakActive = false
         breakText = Self.placeholderStop
         summary = nil
+        answers = []
         loopTask = Task { await begin(api: api) }
     }
 
@@ -122,8 +134,11 @@ final class DriveSession {
         realtime?.disconnect()
         realtime = nil
         voice.deactivateSession()
-        let minutes = Int((Date().timeIntervalSince(startedAt ?? Date()) / 60).rounded())
-        summary = DriveSummary(minutes: minutes, breaks: breaks, checkIns: checkIns, questions: questions)
+        let elapsed = Date().timeIntervalSince(startedAt ?? Date()) / 60
+        let record = DriveRecord(id: UUID(), endedAt: Date(), minutes: elapsed)
+        history = DriveHistory.append(record)
+        currentRecordId = record.id
+        summary = DriveSummary(minutes: Int(elapsed.rounded()), breaks: breaks, checkIns: checkIns, questions: questions)
         if let driveId { try? await api.endDrive(driveId: driveId) }
         driveId = nil
         isRealtime = false
@@ -204,10 +219,19 @@ final class DriveSession {
     private func handleDriverSaid(_ text: String, responseMs: Int) async {
         guard let api, let driveId else { return }
         lastHeard = text
+        if let offeredAt = restOfferAt, Date().timeIntervalSince(offeredAt) < 60 {
+            if Self.isYes(text) {
+                restOfferAt = nil
+                realtime?.say("(system) The driver agreed. Say in one short sentence that directions are now open in Maps and to drive safely.")
+                takeMeThere()
+            } else if Self.isNo(text) {
+                restOfferAt = nil
+            }
+        }
         do {
             let signals = await HealthService.shared.current()
             let turn = try await api.turn(driveId: driveId, userText: text, responseMs: responseMs, signals: signals)
-            apply(turn, answered: !text.isEmpty)
+            apply(turn, answered: !text.isEmpty, responseMs: responseMs)
             if turn.suggestRest, canOfferRest {
                 lastRestOffer = Date()
                 await announceRestRealtime()
@@ -221,13 +245,15 @@ final class DriveSession {
         showBreak(nil)
         guard let location = await LocationProvider.shared.currentLocation(),
               let stop = await RestStopFinder.nearest(to: location) else {
-            realtime?.say("(system) Tell the driver there's a cafe 5 minutes ahead, suggest a break.")
+            realtime?.say("(system) Tell the driver there's a cafe 5 minutes ahead, suggest a break. Ask if they want directions.")
+            restOfferAt = Date()
             return
         }
         restStop = stop
         showBreak(stop)
         let minutes = stop.etaMinutes == 1 ? "1 minute" : "\(stop.etaMinutes) minutes"
-        realtime?.say("(system) Tell the driver: there is a \(stop.category), \(stop.name), \(minutes) ahead, suggest a break.")
+        realtime?.say("(system) Tell the driver: there is a \(stop.category), \(stop.name), \(minutes) ahead, suggest a break. Ask if they want directions.")
+        restOfferAt = Date()
     }
 
     private func runTextLoop(api: DriftOffAPI, driveId: String, firstLine: String) async {
@@ -250,7 +276,7 @@ final class DriveSession {
                 let signals = await HealthService.shared.current()
                 let turn = try await api.turn(driveId: driveId, userText: heard.text, responseMs: heard.responseMs, signals: signals)
                 failures = 0
-                apply(turn, answered: !heard.text.isEmpty)
+                apply(turn, answered: !heard.text.isEmpty, responseMs: heard.responseMs)
                 if turn.suggestRest, canOfferRest {
                     await offerRestSpoken()
                 }
@@ -303,9 +329,20 @@ final class DriveSession {
         await voice.speak(text)
     }
 
+    private static let negations: Set<String> = ["no", "nope", "nah", "not", "dont", "don", "later", "keep", "continue"]
+
+    private static func words(_ text: String) -> Set<String> {
+        Set(text.lowercased().replacingOccurrences(of: "'", with: "").replacingOccurrences(of: "’", with: "")
+            .split(whereSeparator: { !$0.isLetter }).map(String.init))
+    }
+
     static func isYes(_ text: String) -> Bool {
-        let words = Set(text.lowercased().split(whereSeparator: { !$0.isLetter }).map(String.init))
-        return !words.isDisjoint(with: ["yes", "yeah", "yep", "sure", "ok", "okay", "please", "alright", "stop"])
-            && !words.contains("no")
+        let words = words(text)
+        return !words.isDisjoint(with: ["yes", "yeah", "yep", "sure", "ok", "okay", "please", "alright", "stop", "directions", "go"])
+            && words.isDisjoint(with: negations)
+    }
+
+    static func isNo(_ text: String) -> Bool {
+        !words(text).isDisjoint(with: negations)
     }
 }

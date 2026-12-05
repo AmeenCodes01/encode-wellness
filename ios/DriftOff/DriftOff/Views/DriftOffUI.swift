@@ -83,10 +83,10 @@ enum AppFont {
     static func regular(_ size: CGFloat, relativeTo style: Font.TextStyle = .body) -> Font { .custom("NunitoSans-Regular", size: size, relativeTo: style) }
     static func semibold(_ size: CGFloat, relativeTo style: Font.TextStyle = .body) -> Font { .custom("NunitoSans-SemiBold", size: size, relativeTo: style) }
     static func bold(_ size: CGFloat, relativeTo style: Font.TextStyle = .body) -> Font { .custom("NunitoSans-ExtraBold", size: size, relativeTo: style) }
-    static func title(_ size: CGFloat) -> Font { .custom("Fraunces-Black", size: size, relativeTo: .largeTitle) }
+    static func title(_ size: CGFloat) -> Font { .custom("Fraunces72ptSuperSoft-Black", size: size, relativeTo: .largeTitle) }
     /// Fixed size (ignores Dynamic Type), for the drive screen.
     static func fixed(_ size: CGFloat) -> Font { .custom("NunitoSans-ExtraBold", fixedSize: size) }
-    static func fixedTitle(_ size: CGFloat) -> Font { .custom("Fraunces-Black", fixedSize: size) }
+    static func fixedTitle(_ size: CGFloat) -> Font { .custom("Fraunces72ptSuperSoft-Black", fixedSize: size) }
 }
 
 // MARK: - Onboarding aliases (same Moonrise look as the rest of the app)
@@ -829,22 +829,27 @@ struct DriveView: View {
 
 // MARK: - Drive ended
 
-struct DriveSummaryView: View {
+struct DriveSummaryView<Extra: View>: View {
     let summary: DriveSummary
     let onDone: () -> Void
+    @ViewBuilder var extra: Extra
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            Spacer().frame(height: 40)
-            Image(systemName: "checkmark.circle").font(.system(size: 60)).foregroundStyle(DG.green).accessibilityHidden(true)
-            Text("Drive ended").font(AppFont.title(34)).foregroundStyle(DG.text)
-            Text("Your friends now see you as available.").foregroundStyle(DG.muted)
-            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
-                stat("\(summary.minutes) min", "Driving time")
-                stat("\(summary.breaks)", summary.breaks == 1 ? "Break taken" : "Breaks taken")
-                stat("\(summary.checkIns)", "Check-ins")
-                stat("\(summary.questions)", "Questions answered")
+        VStack(spacing: 12) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    Spacer().frame(height: 24)
+                    Image(systemName: "checkmark.circle").font(.system(size: 60)).foregroundStyle(DG.green).accessibilityHidden(true)
+                    Text("Drive ended").font(AppFont.title(34)).foregroundStyle(DG.text)
+                    Text("Your friends now see you as available.").foregroundStyle(DG.muted)
+                    LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
+                        stat("\(summary.minutes) min", "Driving time")
+                        stat("\(summary.breaks)", summary.breaks == 1 ? "Break taken" : "Breaks taken")
+                        stat("\(summary.checkIns)", "Check-ins")
+                        stat("\(summary.questions)", "Questions answered")
+                    }
+                    extra
+                }
             }
-            Spacer()
             PrimaryButton(title: "Done", action: onDone)
         }
         .padding(DG.pad).background(DG.bg)
@@ -991,7 +996,7 @@ private let sampleFriends = [
               spokenLine: "Your battery is low. Please plug in your phone. If you feel tired, stop.",
               micOn: true, notice: .lowBattery(percent: 12), onTakeMeThere: {}, onEndDrive: {})
 }
-#Preview("Drive ended") { DriveSummaryView(summary: DriveSummary(minutes: 42, breaks: 1, checkIns: 2, questions: 14), onDone: {}) }
+#Preview("Drive ended") { DriveSummaryView(summary: DriveSummary(minutes: 42, breaks: 1, checkIns: 2, questions: 14), onDone: {}) { EmptyView() } }
 #Preview("Settings") {
     SettingsView(topicsCount: 6, friendsCount: 3, hasEmergencyContact: true, language: "English (UK)", textSizeName: "Large",
                  onTopics: {}, onPeople: {}, onLanguage: {}, onTextSize: {}, onPermissions: {}, onDeleteData: {}, onBack: {})
