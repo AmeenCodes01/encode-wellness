@@ -34,6 +34,13 @@
 	<string>DriftOff listens to your answers during the drive quiz.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>Your spoken answers are turned into text for the quiz.</string>
+	<key>UIAppFonts</key>
+	<array>
+		<string>NunitoSans-Regular.ttf</string>
+		<string>NunitoSans-SemiBold.ttf</string>
+		<string>NunitoSans-ExtraBold.ttf</string>
+		<string>Fraunces72ptSuperSoft-Black.ttf</string>
+	</array>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>audio</string>

@@ -15,7 +15,7 @@ enum AppInfo { static let name = "DriftOff" }
 enum DriveDisplayState: Equatable {
     case good(servicesText: String)                 // e.g. "Services in 18 mi"
     case checkIn(servicesText: String)              // e.g. "Services in 9 mi"
-    case takeABreak(stopText: String)               // e.g. "Cafe · 5 min ahead"
+    case takeABreak(stopText: String)               // e.g. "Cafe 5 min ahead"
 }
 
 /// Optional notice bar on the drive screen. The app decides when to show it.
@@ -26,8 +26,8 @@ enum DriveNotice: Equatable {
     var text: String {
         switch self {
         case .autoStarted: return "Looks like you're driving. Started for you."
-        case .lowBattery(let p): return "Battery \(p)% · Plug in your phone"
-        case .weakSignal: return "Weak signal · Quiz paused"
+        case .lowBattery(let p): return "Battery \(p)%. Plug in your phone"
+        case .weakSignal: return "Weak signal, quiz paused"
         }
     }
     var icon: String {
@@ -58,7 +58,7 @@ enum DG {
     static let secondary = Color(hex: 0xC3B4DA)
     static let accent    = Color(hex: 0xFFC4DD)       // baby pink: primary, selected, Start Drive, Check-in screen
     static let onColor   = Color(hex: 0x1E1238)       // text on pink, rose, green
-    static let green     = Color(hex: 0x7EE3B8)       // services, Available, Live · Driving, call, switch on
+    static let green     = Color(hex: 0x7EE3B8)       // services, Available, Driving now, call, switch on
     static let breakBg   = Color(hex: 0xF06CA8)       // rose: Take a break screen, End Drive on Good
     static let danger    = Color(hex: 0xF06CA8)
     static let bannerBg  = Color(hex: 0x2D1D52)
@@ -83,10 +83,11 @@ enum AppFont {
     static func regular(_ size: CGFloat, relativeTo style: Font.TextStyle = .body) -> Font { .custom("NunitoSans-Regular", size: size, relativeTo: style) }
     static func semibold(_ size: CGFloat, relativeTo style: Font.TextStyle = .body) -> Font { .custom("NunitoSans-SemiBold", size: size, relativeTo: style) }
     static func bold(_ size: CGFloat, relativeTo style: Font.TextStyle = .body) -> Font { .custom("NunitoSans-ExtraBold", size: size, relativeTo: style) }
-    static func title(_ size: CGFloat) -> Font { .custom("Fraunces-Black", size: size, relativeTo: .largeTitle) }
+    static func wordmark(_ size: CGFloat) -> Font { .system(size: size, weight: .black, design: .rounded) }
+    static func title(_ size: CGFloat) -> Font { .custom("Fraunces72ptSuperSoft-Black", size: size, relativeTo: .largeTitle) }
     /// Fixed size (ignores Dynamic Type), for the drive screen.
     static func fixed(_ size: CGFloat) -> Font { .custom("NunitoSans-ExtraBold", fixedSize: size) }
-    static func fixedTitle(_ size: CGFloat) -> Font { .custom("Fraunces-Black", fixedSize: size) }
+    static func fixedTitle(_ size: CGFloat) -> Font { .custom("Fraunces72ptSuperSoft-Black", fixedSize: size) }
 }
 
 // MARK: - Onboarding aliases (same Moonrise look as the rest of the app)
@@ -192,7 +193,7 @@ struct Avatar: View {
 }
 
 /// Status dot. The label always shows next to it.
-/// Live · Driving = glowing green 14pt dot · Available = solid green dot · Off = hollow #5A616B ring.
+/// Driving now = glowing green 14pt dot, Available = solid green dot, Off = hollow #5A616B ring.
 struct Stud: View {
     let friend: Friend
     var body: some View {
@@ -209,7 +210,7 @@ struct Stud: View {
     }
 }
 
-func statusLabel(_ f: Friend) -> String { f.driving ? "Live · Driving" : (f.available ? "Available" : "Off") }
+func statusLabel(_ f: Friend) -> String { f.driving ? "Driving now" : (f.available ? "Available" : "Off") }
 
 struct SwitchRow: View {
     @Environment(\.moonrise) private var moon
@@ -326,7 +327,7 @@ struct LanguageView: View {
     var body: some View {
         OnboardingScaffold(step: 1, title: "Choose your language",
                            subtitle: "The app will talk to you in this language.") {
-            HStack(spacing: 10) { MoonMark(size: 26); Text(AppInfo.name).font(AppFont.title(22)).foregroundStyle(MR.text) }
+            HStack(spacing: 10) { MoonMark(size: 26); Text(AppInfo.name).font(AppFont.wordmark(22)).foregroundStyle(MR.text) }
             ScrollView {
                 LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
                     ForEach(DG.languages, id: \.self) { lang in
@@ -585,7 +586,7 @@ struct HomeView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 HStack {
-                    HStack(spacing: 10) { MoonMark(size: 26); Text(AppInfo.name).font(AppFont.title(26)).foregroundStyle(DG.text) }
+                    HStack(spacing: 10) { MoonMark(size: 30); Text(AppInfo.name).font(AppFont.wordmark(36)).foregroundStyle(DG.text) }
                     Spacer()
                     Button(action: onSettings) {
                         Image(systemName: "gearshape.fill").frame(width: DG.minTap, height: DG.minTap)
@@ -724,13 +725,15 @@ struct FriendAlertBanner: View {
 
 struct DriveView: View {
     let state: DriveDisplayState
-    let elapsedText: String          // e.g. "Driving · 24 min"
+    let elapsedText: String          // e.g. "Driving for 24 min"
     let spokenLine: String           // the line the app is speaking now, shown as a caption
     let micOn: Bool
     var notice: DriveNotice? = nil
     var onPassenger: () -> Void = {}   // only for .autoStarted
     let onTakeMeThere: () -> Void
     let onEndDrive: () -> Void
+    var breakMap: AnyView? = nil
+    var onDemoBreak: (() -> Void)? = nil
 
     private var bg: Color {
         switch state { case .good: return DG.bg; case .checkIn: return DG.accent; case .takeABreak: return DG.breakBg }
@@ -752,6 +755,7 @@ struct DriveView: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
                 Text(elapsedText).font(AppFont.fixed(17)).foregroundStyle(sub)
+                    .onLongPressGesture(minimumDuration: 2) { onDemoBreak?() }
                 Spacer()
                 if micOn {
                     Label("Mic on", systemImage: "mic.fill").font(AppFont.fixed(14))
@@ -783,6 +787,9 @@ struct DriveView: View {
                 .accessibilityAddTraits(.isHeader)
             Text(detail).font(.custom("NunitoSans-ExtraBold", fixedSize: 26)).foregroundStyle(isGood ? DG.green : sub)
             Label(spokenLine, systemImage: "speaker.wave.2.fill").font(.custom("NunitoSans-SemiBold", fixedSize: 15)).foregroundStyle(sub)
+            if isBreak, let breakMap {
+                breakMap
+            }
             Spacer()
             if isBreak {
                 Button(action: onTakeMeThere) {
@@ -829,22 +836,27 @@ struct DriveView: View {
 
 // MARK: - Drive ended
 
-struct DriveSummaryView: View {
+struct DriveSummaryView<Extra: View>: View {
     let summary: DriveSummary
     let onDone: () -> Void
+    @ViewBuilder var extra: Extra
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            Spacer().frame(height: 40)
-            Image(systemName: "checkmark.circle").font(.system(size: 60)).foregroundStyle(DG.green).accessibilityHidden(true)
-            Text("Drive ended").font(AppFont.title(34)).foregroundStyle(DG.text)
-            Text("Your friends now see you as available.").foregroundStyle(DG.muted)
-            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
-                stat("\(summary.minutes) min", "Driving time")
-                stat("\(summary.breaks)", summary.breaks == 1 ? "Break taken" : "Breaks taken")
-                stat("\(summary.checkIns)", "Check-ins")
-                stat("\(summary.questions)", "Questions answered")
+        VStack(spacing: 12) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    Spacer().frame(height: 24)
+                    Image(systemName: "checkmark.circle").font(.system(size: 60)).foregroundStyle(DG.green).accessibilityHidden(true)
+                    Text("Drive ended").font(AppFont.title(34)).foregroundStyle(DG.text)
+                    Text("Your friends now see you as available.").foregroundStyle(DG.muted)
+                    LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
+                        stat("\(summary.minutes) min", "Driving time")
+                        stat("\(summary.breaks)", summary.breaks == 1 ? "Break taken" : "Breaks taken")
+                        stat("\(summary.checkIns)", "Check-ins")
+                        stat("\(summary.questions)", "Questions answered")
+                    }
+                    extra
+                }
             }
-            Spacer()
             PrimaryButton(title: "Done", action: onDone)
         }
         .padding(DG.pad).background(DG.bg)
@@ -969,29 +981,29 @@ private let sampleFriends = [
              onDismissBanner: {}, onStartDrive: {}, onCall: { _ in }, onAddFriends: {}, onRetryFriends: {}, onSettings: {})
 }
 #Preview("Drive: Good") {
-    DriveView(state: .good(servicesText: "Services in 18 mi"), elapsedText: "Driving · 24 min",
+    DriveView(state: .good(servicesText: "Services in 18 mi"), elapsedText: "Driving for 24 min",
               spokenLine: "How sleepy do you feel right now, from 1, very alert, to 9, fighting sleep?", micOn: true, onTakeMeThere: {}, onEndDrive: {})
 }
 #Preview("Drive: Check-in") {
-    DriveView(state: .checkIn(servicesText: "Services in 9 mi"), elapsedText: "Driving · 51 min",
+    DriveView(state: .checkIn(servicesText: "Services in 9 mi"), elapsedText: "Driving for 51 min",
               spokenLine: "Quick one: who won the 2023 Cricket World Cup?", micOn: true, onTakeMeThere: {}, onEndDrive: {})
 }
 #Preview("Drive: Take a break") {
-    DriveView(state: .takeABreak(stopText: "Cafe · 5 min ahead"), elapsedText: "Driving · 1 h 12 min",
+    DriveView(state: .takeABreak(stopText: "Cafe 5 min ahead"), elapsedText: "Driving for 1 h 12 min",
               spokenLine: "Time for a break. There's a cafe 5 minutes ahead. Say 'take me there'.",
               micOn: true, onTakeMeThere: {}, onEndDrive: {})
 }
 #Preview("Drive: auto-started") {
-    DriveView(state: .good(servicesText: "Services in 18 mi"), elapsedText: "Driving · 1 min",
+    DriveView(state: .good(servicesText: "Services in 18 mi"), elapsedText: "Driving for 1 min",
               spokenLine: "Looks like you're driving, so I've started for you. If you're a passenger, tap I'm a passenger.",
               micOn: true, notice: .autoStarted, onTakeMeThere: {}, onEndDrive: {})
 }
 #Preview("Drive: low battery") {
-    DriveView(state: .checkIn(servicesText: "Services in 9 mi"), elapsedText: "Driving · 40 min",
+    DriveView(state: .checkIn(servicesText: "Services in 9 mi"), elapsedText: "Driving for 40 min",
               spokenLine: "Your battery is low. Please plug in your phone. If you feel tired, stop.",
               micOn: true, notice: .lowBattery(percent: 12), onTakeMeThere: {}, onEndDrive: {})
 }
-#Preview("Drive ended") { DriveSummaryView(summary: DriveSummary(minutes: 42, breaks: 1, checkIns: 2, questions: 14), onDone: {}) }
+#Preview("Drive ended") { DriveSummaryView(summary: DriveSummary(minutes: 42, breaks: 1, checkIns: 2, questions: 14), onDone: {}) { EmptyView() } }
 #Preview("Settings") {
     SettingsView(topicsCount: 6, friendsCount: 3, hasEmergencyContact: true, language: "English (UK)", textSizeName: "Large",
                  onTopics: {}, onPeople: {}, onLanguage: {}, onTextSize: {}, onPermissions: {}, onDeleteData: {}, onBack: {})

@@ -39,6 +39,11 @@ targets:
         NSHealthShareUsageDescription: Sleep and heart rate help estimate how alert you are.
         NSLocationWhenInUseUsageDescription: Used to find cafes and rest stops near you.
         NSContactsUsageDescription: Pick the friends who see when you start driving.
+        UIAppFonts:
+          - NunitoSans-Regular.ttf
+          - NunitoSans-SemiBold.ttf
+          - NunitoSans-ExtraBold.ttf
+          - Fraunces72ptSuperSoft-Black.ttf
         NSCameraUsageDescription: The front camera watches for long blinks and yawns during a drive. Nothing is recorded or sent.
         API_BASE_URL: "https://b8db-193-221-143-82.ngrok-free.app"
     settings:

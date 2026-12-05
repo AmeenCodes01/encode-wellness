@@ -120,6 +120,7 @@ final class AppModel {
         UserDefaults.standard.removeObject(forKey: Self.tokenKey)
         UserDefaults.standard.removeObject(forKey: Self.inboxKey)
         UserDefaults.standard.removeObject(forKey: "alertFriendIds")
+        DriveHistory.clear()
         stopPolling()
         friends = []
         notOnApp = []
