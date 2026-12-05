@@ -252,6 +252,10 @@ Vary question types: trivia, would-you-rather, quick opinion.
 Never encourage driving while tired; if they say they are very tired, tell them to pull over.
 If you are told about a rest stop, tell the driver about it warmly and suggest a break."""
 
+BREAK_NOTE = """
+IMPORTANT: the driver has been told to stop for a break. Pause the quiz, keep replies short and calm,
+remind them about stopping, and ask whether they've pulled over. Never talk them out of stopping."""
+
 SYSTEM_PROMPT = PERSONA + """
 Current alertness estimate: {alertness:.2f} (0 asleep, 1 alert). Below 0.5, be more energetic and ask easier, quicker questions.
 Reply ONLY with JSON: {{"reply": "<what to say>", "answer_quality": <0..1, how alert/correct/coherent their last answer was; 1 if there was no answer yet>}}"""
@@ -268,7 +272,8 @@ def mint_realtime(d: dict) -> Optional[dict]:
         "session": {
             "type": "realtime",
             "model": REALTIME_MODEL,
-            "instructions": PERSONA.format(name=d["name"], topics=", ".join(d["topics"]) or "general knowledge"),
+            "instructions": PERSONA.format(name=d["name"], topics=", ".join(d["topics"]) or "general knowledge")
+                            + (BREAK_NOTE if d.get("restSuggested") else ""),  # a reconnect keeps break mode
             "audio": {"output": {"voice": REALTIME_VOICE},
                       "input": {"transcription": {"model": TRANSCRIBE_MODEL}}},  # app needs the driver's words for /turn
         },
@@ -297,7 +302,7 @@ def llm_turn(d: dict, user_text: Optional[str]) -> tuple[str, float]:
             if user_text is not None:
                 d["history"].append({"role": "user", "content": user_text or "(no answer)"})
             sys = SYSTEM_PROMPT.format(name=d["name"], topics=", ".join(d["topics"]) or "general knowledge",
-                                       alertness=d["alertnessHistory"][-1])
+                                       alertness=d["alertnessHistory"][-1]) + (BREAK_NOTE if d.get("restSuggested") else "")
             msgs = [{"role": "system", "content": sys}] + d["history"][-20:]
             if not d["history"]:
                 msgs.append({"role": "user", "content": "(drive started, greet me and ask the first question)"})
@@ -439,7 +444,9 @@ def drive_turn(drive_id: str, body: TurnIn, user: dict = Depends(current_user)):
     base = d["alertnessHistory"][0]
     a = turn_alertness(d["alertnessHistory"][-1], body.responseMs, quality, body.signals, base)
     d["alertnessHistory"].append(a)
-    return {"reply": reply, "alertness": a, "suggestRest": should_suggest_rest(d, body.signals)}
+    rest = should_suggest_rest(d, body.signals)
+    d["restSuggested"] = d.get("restSuggested") or rest  # the AI stays in break mode for the rest of the drive
+    return {"reply": reply, "alertness": a, "suggestRest": rest}
 
 
 @app.post("/drives/{drive_id}/signals")
@@ -448,7 +455,9 @@ def drive_signals(drive_id: str, body: SignalsIn, user: dict = Depends(current_u
     d = get_drive(drive_id, user)
     a = signals_alertness(d["alertnessHistory"][-1], body.signals, d["alertnessHistory"][0])
     d["alertnessHistory"].append(a)
-    return {"reply": "", "alertness": a, "suggestRest": should_suggest_rest(d, body.signals)}
+    rest = should_suggest_rest(d, body.signals)
+    d["restSuggested"] = d.get("restSuggested") or rest
+    return {"reply": "", "alertness": a, "suggestRest": rest}
 
 
 @app.post("/drives/{drive_id}/end")

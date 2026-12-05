@@ -63,6 +63,7 @@ final class DriveSession {
 
     func takeMeThere() {
         breaks += 1
+        realtime?.note("(system) The driver accepted the break and is navigating to the stop. Keep them company briefly and congratulate them when they've stopped.")
         if let restStop {
             restStop.openDirections()
         } else if let url = URL(string: "maps://?q=cafe") {
@@ -298,7 +299,8 @@ final class DriveSession {
             let minutes = stop.etaMinutes == 1 ? "1 minute" : "\(stop.etaMinutes) minutes"
             line = "Time for a break. There's a \(stop.category), \(stop.name), \(minutes) ahead."
         }
-        await criticalAlert(line, followUp: "(system) The app just told the driver: \"\(line)\" Warmly encourage them to take that break, and keep them talking until they stop. Don't change the place or the distance.")
+        // Conversation items stay in the AI's context, so this changes its behaviour for the rest of the drive.
+        await criticalAlert(line, followUp: "(system) The app has told the driver to stop for a break: \"\(line)\" From now on: pause the quiz, keep replies short and calm, gently remind them about the stop every so often, and ask whether they've pulled over. Never talk them out of stopping. Don't change the place or the distance.")
     }
 
     // MARK: Safety alerts (decided and spoken by the app, not the AI)
@@ -483,8 +485,7 @@ final class DriveSession {
         let answer = await voice.listen()
         if Self.isYes(answer.text) {
             await say("Great. Opening directions now.")
-            breaks += 1
-            stop.openDirections()
+            takeMeThere()
         } else {
             await say("Okay. Let's keep going, but please stop if you feel sleepy.")
         }
