@@ -209,10 +209,10 @@ final class DriveSession {
             await runTextLoop(api: api, driveId: started.driveId, firstLine: opener)
         } catch is CancellationError {
         } catch {
+            // Server unreachable: run the drive offline (camera, alarms and built-in questions all work on the phone).
             errorMessage = error.localizedDescription
-            try? voice.activateSession()
-            await say("I couldn't start the drive. Check the connection and try again.")
-            phase = .idle
+            driveId = "offline"
+            await runTextLoop(api: api, driveId: "offline", firstLine: "No signal, so I'll keep you company offline. " + OfflineQuiz.next())
         }
     }
 
@@ -410,13 +410,20 @@ final class DriveSession {
                 }
                 line = turn.reply.isEmpty ? "Tell me more." : turn.reply
             } catch {
+                // No network: keep the driver engaged with built-in questions and score on the phone.
                 failures += 1
                 errorMessage = error.localizedDescription
-                if failures >= 3 {
-                    await say("I lost the connection. Drive safely, and stop if you feel tired.")
-                    break
+                let answered = !heard.text.isEmpty
+                if answered { questions += 1 }
+                let score: Double = answered ? (heard.responseMs < 4000 ? 1 : 0.6) : 0
+                alertness = (0.6 * alertness + 0.4 * score)
+                if alertness < 0.4, canOfferRest {
+                    lastRestOffer = Date()
+                    showBreak(nil)
+                    await alerts.speak("You seem tired. Please stop at the next safe place.")
                 }
-                line = "Sorry, I missed that. Can you say it again?"
+                line = (failures == 1 ? "No signal, so I'll keep you company offline. " : OfflineQuiz.react(answered: answered) + " ")
+                    + OfflineQuiz.next()
             }
         }
         if !Task.isCancelled { phase = .idle }
