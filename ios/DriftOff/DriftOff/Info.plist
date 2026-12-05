@@ -22,6 +22,8 @@
 	<string>1.0</string>
 	<key>CFBundleVersion</key>
 	<string>1</string>
+	<key>NSCameraUsageDescription</key>
+	<string>The front camera watches for long blinks and yawns during a drive. Nothing is recorded or sent.</string>
 	<key>NSContactsUsageDescription</key>
 	<string>Pick the friends who see when you start driving.</string>
 	<key>NSHealthShareUsageDescription</key>

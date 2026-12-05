@@ -48,6 +48,10 @@ struct HTTPAPIClient: DriftOffAPI {
         try await send("POST", "drives/\(driveId)/turn", TurnRequest(userText: userText, responseMs: responseMs, signals: signals))
     }
 
+    func signals(driveId: String, signals: Signals) async throws -> TurnResponse {
+        try await send("POST", "drives/\(driveId)/signals", SignalsRequest(signals: signals))
+    }
+
     func endDrive(driveId: String) async throws {
         let _: OKResponse = try await send("POST", "drives/\(driveId)/end", EmptyBody())
     }

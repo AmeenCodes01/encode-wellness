@@ -90,6 +90,8 @@ final class DriveSession {
     }
 
     private let voice = VoiceLoop()
+    private let face = FaceAlertness()
+    private var faceTask: Task<Void, Never>?
     private var realtime: RealtimeVoice?
     private var loopTask: Task<Void, Never>?
     private var lastRestOffer: Date?
@@ -112,11 +114,16 @@ final class DriveSession {
         breakText = Self.placeholderStop
         summary = nil
         loopTask = Task { await begin(api: api) }
+        face.start()  // no-op on phones without a TrueDepth camera
+        faceTask = Task { await watchFace(api: api) }
     }
 
     func end(api: DriftOffAPI) async {
         loopTask?.cancel()
         loopTask = nil
+        faceTask?.cancel()
+        faceTask = nil
+        face.stop()
         realtime?.onState = nil
         realtime?.onDriverSaid = nil
         realtime?.disconnect()
@@ -205,7 +212,7 @@ final class DriveSession {
         guard let api, let driveId else { return }
         lastHeard = text
         do {
-            let signals = await HealthService.shared.current()
+            let signals = await currentSignals()
             let turn = try await api.turn(driveId: driveId, userText: text, responseMs: responseMs, signals: signals)
             apply(turn, answered: !text.isEmpty)
             if turn.suggestRest, canOfferRest {
@@ -247,7 +254,7 @@ final class DriveSession {
             guard !Task.isCancelled else { break }
             phase = .thinking
             do {
-                let signals = await HealthService.shared.current()
+                let signals = await currentSignals()
                 let turn = try await api.turn(driveId: driveId, userText: heard.text, responseMs: heard.responseMs, signals: signals)
                 failures = 0
                 apply(turn, answered: !heard.text.isEmpty)
@@ -266,6 +273,38 @@ final class DriveSession {
             }
         }
         if !Task.isCancelled { phase = .idle }
+    }
+
+    /// Watch data plus the camera's last-60-second summary (camera fields stay nil if it isn't running).
+    private func currentSignals() async -> Signals {
+        var signals = await HealthService.shared.current()
+        if let f = face.snapshot() {
+            signals.perclos = f.perclos
+            signals.longBlinks = f.longBlinks
+            signals.yawns = f.yawns
+        }
+        return signals
+    }
+
+    /// Every 15 s, send the camera summary so alertness moves even while the driver is quiet.
+    private func watchFace(api: DriftOffAPI) async {
+        while !Task.isCancelled {
+            try? await Task.sleep(for: .seconds(15))
+            guard !Task.isCancelled, let driveId, face.snapshot() != nil else { continue }
+            do {
+                let turn = try await api.signals(driveId: driveId, signals: await currentSignals())
+                apply(turn, answered: false)
+                guard turn.suggestRest, canOfferRest else { continue }
+                if isRealtime {
+                    lastRestOffer = Date()
+                    await announceRestRealtime()
+                } else {
+                    showBreak(nil)  // the text loop speaks the offer on its next turn
+                }
+            } catch {
+                // a missed camera update is harmless; the next one comes in 15 s
+            }
+        }
     }
 
     private var canOfferRest: Bool {

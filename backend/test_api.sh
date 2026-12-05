@@ -74,6 +74,15 @@ for i in 1 2 3 4 5; do
 done
 check "slow/empty answers -> low alertness + suggestRest" '.alertness < 0.4 and .suggestRest==true' "$T"
 
+D2=$(req POST /drives "$TA" '{"baseline":{"sleepHours":8}}' | jq -r .driveId)
+S=$(req POST "/drives/$D2/signals" "$TA" '{"signals":{"perclos":0.03,"longBlinks":0,"yawns":0}}')
+check "camera: eyes open -> stays alert, no rest" '.alertness > 0.8 and .suggestRest==false' "$S"
+S=$(req POST "/drives/$D2/signals" "$TA" '{"signals":{"perclos":0.3,"longBlinks":4,"yawns":2}}')
+check "camera: eyes closing -> alertness drops + suggestRest" '.alertness < 0.7 and .suggestRest==true' "$S"
+check "camera signals in /turn are accepted" '.suggestRest==true' "$(req POST "/drives/$D2/turn" "$TA" '{"userText":"yes","responseMs":1500,"signals":{"perclos":0.28}}')"
+check "bad perclos -> 422" '. == 422' "$(code POST "/drives/$D2/signals" "$TA" '{"signals":{"perclos":2}}')"
+req POST "/drives/$D2/end" "$TA" '' >/dev/null
+
 check "B's turn on A's drive -> 404" '. == 404' "$(code POST "/drives/$DID/turn" "$TB" '{"userText":"hi","responseMs":1000}')"
 
 check "A ends drive" '.ok' "$(req POST "/drives/$DID/end" "$TA" '')"

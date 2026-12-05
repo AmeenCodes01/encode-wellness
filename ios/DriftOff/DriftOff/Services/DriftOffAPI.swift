@@ -10,6 +10,7 @@ protocol DriftOffAPI: Sendable {
     func startDrive(baseline: Signals) async throws -> StartDriveResponse
     func realtimeToken(driveId: String) async throws -> Realtime
     func turn(driveId: String, userText: String, responseMs: Int, signals: Signals) async throws -> TurnResponse
+    func signals(driveId: String, signals: Signals) async throws -> TurnResponse
     func endDrive(driveId: String) async throws
 }
 

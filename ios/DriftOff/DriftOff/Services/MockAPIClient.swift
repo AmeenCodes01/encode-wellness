@@ -53,6 +53,11 @@ actor MockAPIClient: DriftOffAPI {
         return TurnResponse(reply: feedback + question(), alertness: alertness, suggestRest: alertness < 0.4)
     }
 
+    func signals(driveId: String, signals: Signals) async throws -> TurnResponse {
+        if let perclos = signals.perclos { alertness = min(1, max(0, 0.6 * alertness + 0.4 * (1 - perclos / 0.3))) }
+        return TurnResponse(reply: "", alertness: alertness, suggestRest: (signals.perclos ?? 0) >= 0.25)
+    }
+
     func endDrive(driveId: String) async throws {}
 
     private func question() -> String {
