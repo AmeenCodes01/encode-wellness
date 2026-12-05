@@ -26,9 +26,12 @@ struct Signals: Codable, Hashable {
     var sleepHours: Double?
     var heartRate: Double?
     var restingHeartRate: Double?
+    var perclos: Double?      // front camera, last 60 s; nil when the camera is off
+    var longBlinks: Int?
+    var yawns: Int?
 
     enum CodingKeys: String, CodingKey {
-        case sleepHours, heartRate, restingHeartRate
+        case sleepHours, heartRate, restingHeartRate, perclos, longBlinks, yawns
     }
 
     func encode(to encoder: Encoder) throws {
@@ -36,8 +39,13 @@ struct Signals: Codable, Hashable {
         try container.encode(sleepHours, forKey: .sleepHours)
         try container.encode(heartRate, forKey: .heartRate)
         try container.encode(restingHeartRate, forKey: .restingHeartRate)
+        try container.encode(perclos, forKey: .perclos)
+        try container.encode(longBlinks, forKey: .longBlinks)
+        try container.encode(yawns, forKey: .yawns)
     }
 }
+
+struct SignalsRequest: Encodable { let signals: Signals }
 
 struct RegisterRequest: Encodable { let name: String; let phone: String; let topics: [String] }
 struct RegisterResponse: Decodable { let userId: String; let token: String }

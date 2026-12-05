@@ -61,7 +61,7 @@ All JSON. Header `Authorization: Bearer <token>` on every call except register.
 
 | Method | Path | Body | Returns |
 |---|---|---|---|
-| POST | `/users` | `{name, phone, topics: [String]}` | `{userId, token}` |
+| POST | `/users` | `{name, phone, topics: [String]}` | `{userId, token}` (an already registered phone gets a new token for the same account) |
 | PUT | `/me/status` | `{available: Bool}` | `{ok: true}` |
 | PUT | `/me/friends` | `{phones: [String]}` | `{friends: [Friend], notOnApp: [String]}` |
 | PUT | `/me/settings` | `{notifyFriends: Bool, topics: [String]}` | `{ok: true}` |
@@ -70,12 +70,14 @@ All JSON. Header `Authorization: Bearer <token>` on every call except register.
 | POST | `/drives` | `{baseline: Signals}` | `{driveId, firstQuestion: String, realtime: Realtime?}` (also notifies friends if `notifyFriends`) |
 | POST | `/drives/{id}/realtime-token` | | `{realtime: Realtime}` (new key to reconnect; 503 if unavailable) |
 | POST | `/drives/{id}/turn` | `{userText: String, responseMs: Int, signals: Signals}` | `{reply: String, alertness: Double, suggestRest: Bool}` (`reply` is `""` in a realtime drive) |
+| POST | `/drives/{id}/signals` | `{signals: Signals}` | `{reply: "", alertness, suggestRest}` (camera/watch update every ~15 s, no speech needed) |
 | POST | `/drives/{id}/end` | | `{ok: true}` |
 
 ```
 Friend  = { userId, name, phone, available: Bool, driving: Bool }
 Event   = { id, type: "drive_started" | "drive_ended", fromName, at: iso8601 }
-Signals = { sleepHours: Double?, heartRate: Double?, restingHeartRate: Double? }   // null if no watch
+Signals = { sleepHours: Double?, heartRate: Double?, restingHeartRate: Double?,   // null if no watch
+            perclos: Double?, longBlinks: Int?, yawns: Int? }                     // front camera, last 60 s; null if off
 ```
 
 ```

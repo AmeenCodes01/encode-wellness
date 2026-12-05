@@ -78,6 +78,14 @@ class Signals(BaseModel):
     sleepHours: Optional[float] = Field(None, ge=0, le=24)
     heartRate: Optional[float] = Field(None, ge=20, le=250)
     restingHeartRate: Optional[float] = Field(None, ge=20, le=250)
+    # From the front camera (ARKit), over the last ~60 s. Null when the camera isn't running.
+    perclos: Optional[float] = Field(None, ge=0, le=1)   # fraction of time eyes >80% closed
+    longBlinks: Optional[int] = Field(None, ge=0, le=1000)  # blinks longer than 0.4 s
+    yawns: Optional[int] = Field(None, ge=0, le=1000)
+
+
+class SignalsIn(BaseModel):
+    signals: Signals
 
 
 class RegisterIn(BaseModel):
@@ -187,17 +195,45 @@ def baseline_alertness(s: Signals) -> float:
     return clamp(s.sleepHours / 8) if s.sleepHours is not None else 0.8
 
 
+def body_alertness(s: Signals, base: float) -> float:
+    if s.heartRate is not None and s.restingHeartRate is not None:
+        return clamp(0.5 + (s.heartRate - s.restingHeartRate) / 20)  # HR dropping below resting = drowsier
+    return base
+
+
+def eye_alertness(s: Signals) -> Optional[float]:
+    """None when there is no camera data. PERCLOS >= 0.3 is very drowsy; long blinks and yawns pull it down."""
+    if s.perclos is None:
+        return None
+    return clamp(1 - s.perclos / 0.3 - 0.1 * min(s.longBlinks or 0, 5) - 0.05 * min(s.yawns or 0, 4))
+
+
+def eyes_say_rest(s: Signals) -> bool:
+    return (s.perclos or 0) >= 0.25 or (s.longBlinks or 0) >= 3
+
+
 def turn_alertness(prev: float, response_ms: int, answer_quality: float, s: Signals, base: float) -> float:
     speed = clamp(1 - (response_ms - 2000) / 8000)  # <=2s -> 1, >=10s -> 0
-    if s.heartRate is not None and s.restingHeartRate is not None:
-        body = clamp(0.5 + (s.heartRate - s.restingHeartRate) / 20)  # HR dropping below resting = drowsier
-    else:
-        body = base
-    score = 0.4 * speed + 0.4 * answer_quality + 0.2 * body
+    body = body_alertness(s, base)
+    eye = eye_alertness(s)
+    if eye is None:
+        score = 0.4 * speed + 0.4 * answer_quality + 0.2 * body
+    else:  # the camera is the strongest signal when present
+        score = 0.45 * eye + 0.2 * speed + 0.2 * answer_quality + 0.15 * body
     return round(0.6 * prev + 0.4 * score, 3)  # smoothed so one slow answer doesn't flip it
 
 
-def should_suggest_rest(d: dict) -> bool:
+def signals_alertness(prev: float, s: Signals, base: float) -> float:
+    """Update between answers (the driver may be silent): camera and body only."""
+    eye = eye_alertness(s)
+    body = body_alertness(s, base)
+    score = body if eye is None else 0.8 * eye + 0.2 * body
+    return round(0.6 * prev + 0.4 * score, 3)
+
+
+def should_suggest_rest(d: dict, s: Optional[Signals] = None) -> bool:
+    if s is not None and eyes_say_rest(s):
+        return True
     hist = d["alertnessHistory"]
     if len(hist) >= 3 and all(a < 0.4 for a in hist[-3:]):
         return True
@@ -317,7 +353,12 @@ if WEB_DIR.is_dir():
 def register(body: RegisterIn):
     phone = normalize_phone(body.phone)
     if phone in phones:
-        raise HTTPException(409, "phone already registered")
+        # Re-register (app lost its token): same account, friends and status kept, new token issued.
+        # shortcut: no phone verification, so anyone knowing a number gets its account; add SMS OTP beyond the demo.
+        uid, token = phones[phone], secrets.token_urlsafe(24)
+        users[uid]["name"], users[uid]["topics"] = body.name.strip(), clean_topics(body.topics)
+        tokens[token] = uid
+        return {"userId": uid, "token": token}
     uid, token = "u_" + secrets.token_hex(6), secrets.token_urlsafe(24)
     users[uid] = {"userId": uid, "name": body.name.strip(), "phone": phone, "topics": clean_topics(body.topics),
                   "available": True, "driving": False, "notifyFriends": True,
@@ -398,7 +439,16 @@ def drive_turn(drive_id: str, body: TurnIn, user: dict = Depends(current_user)):
     base = d["alertnessHistory"][0]
     a = turn_alertness(d["alertnessHistory"][-1], body.responseMs, quality, body.signals, base)
     d["alertnessHistory"].append(a)
-    return {"reply": reply, "alertness": a, "suggestRest": should_suggest_rest(d)}
+    return {"reply": reply, "alertness": a, "suggestRest": should_suggest_rest(d, body.signals)}
+
+
+@app.post("/drives/{drive_id}/signals")
+def drive_signals(drive_id: str, body: SignalsIn, user: dict = Depends(current_user)):
+    """Periodic camera/watch update (e.g. every 15 s), so alertness moves even when the driver is quiet."""
+    d = get_drive(drive_id, user)
+    a = signals_alertness(d["alertnessHistory"][-1], body.signals, d["alertnessHistory"][0])
+    d["alertnessHistory"].append(a)
+    return {"reply": "", "alertness": a, "suggestRest": should_suggest_rest(d, body.signals)}
 
 
 @app.post("/drives/{drive_id}/end")

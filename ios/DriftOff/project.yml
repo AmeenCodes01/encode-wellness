@@ -44,6 +44,7 @@ targets:
           - Fonts/NunitoSans-SemiBold.ttf
           - Fonts/NunitoSans-ExtraBold.ttf
           - Fonts/Fraunces72ptSuperSoft-Black.ttf
+        NSCameraUsageDescription: The front camera watches for long blinks and yawns during a drive. Nothing is recorded or sent.
         API_BASE_URL: "https://b8db-193-221-143-82.ngrok-free.app"
     settings:
       base:

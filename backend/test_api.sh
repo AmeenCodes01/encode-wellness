@@ -32,7 +32,11 @@ B_=$(req POST /users '' '{"name":"Sara","phone":"+447700900002","topics":["music
 check "register B" '.token' "$B_"
 TB=$(echo "$B_" | jq -r .token)
 
-check "duplicate phone -> 409" '. == 409' "$(code POST /users '' '{"name":"X","phone":"+447700900001"}')"
+AID=$(echo "$A" | jq -r .userId)
+R=$(req POST /users '' '{"name":"Ameen","phone":"+447700900001","topics":["football","space"]}')
+check "re-register same phone -> same user, new token" ".userId == \"$AID\" and .token != \"$TA\"" "$R"
+check "old token still works" '.friends|type=="array"' "$(req GET /friends "$TA" '')"
+check "new token works" '.friends|type=="array"' "$(req GET /friends "$(echo "$R" | jq -r .token)" '')"
 check "bad phone -> 400" '. == 400' "$(code POST /users '' '{"name":"X","phone":"abc"}')"
 check "no token -> 401" '. == 401' "$(code GET /friends '')"
 
@@ -69,6 +73,15 @@ for i in 1 2 3 4 5; do
   T=$(req POST "/drives/$DID/turn" "$TA" '{"userText":"","responseMs":12000,"signals":{"heartRate":55,"restingHeartRate":62}}')
 done
 check "slow/empty answers -> low alertness + suggestRest" '.alertness < 0.4 and .suggestRest==true' "$T"
+
+D2=$(req POST /drives "$TA" '{"baseline":{"sleepHours":8}}' | jq -r .driveId)
+S=$(req POST "/drives/$D2/signals" "$TA" '{"signals":{"perclos":0.03,"longBlinks":0,"yawns":0}}')
+check "camera: eyes open -> stays alert, no rest" '.alertness > 0.8 and .suggestRest==false' "$S"
+S=$(req POST "/drives/$D2/signals" "$TA" '{"signals":{"perclos":0.3,"longBlinks":4,"yawns":2}}')
+check "camera: eyes closing -> alertness drops + suggestRest" '.alertness < 0.7 and .suggestRest==true' "$S"
+check "camera signals in /turn are accepted" '.suggestRest==true' "$(req POST "/drives/$D2/turn" "$TA" '{"userText":"yes","responseMs":1500,"signals":{"perclos":0.28}}')"
+check "bad perclos -> 422" '. == 422' "$(code POST "/drives/$D2/signals" "$TA" '{"signals":{"perclos":2}}')"
+req POST "/drives/$D2/end" "$TA" '' >/dev/null
 
 check "B's turn on A's drive -> 404" '. == 404' "$(code POST "/drives/$DID/turn" "$TB" '{"userText":"hi","responseMs":1000}')"
 
