@@ -585,7 +585,7 @@ struct HomeView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 HStack {
-                    HStack(spacing: 10) { MoonMark(size: 26); Text(AppInfo.name).font(AppFont.title(26)).foregroundStyle(DG.text) }
+                    HStack(spacing: 10) { MoonMark(size: 30); Text(AppInfo.name).font(AppFont.title(36)).foregroundStyle(DG.text) }
                     Spacer()
                     Button(action: onSettings) {
                         Image(systemName: "gearshape.fill").frame(width: DG.minTap, height: DG.minTap)

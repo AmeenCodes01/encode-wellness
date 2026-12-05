@@ -36,10 +36,10 @@
 	<string>Your spoken answers are turned into text for the quiz.</string>
 	<key>UIAppFonts</key>
 	<array>
-		<string>Fonts/NunitoSans-Regular.ttf</string>
-		<string>Fonts/NunitoSans-SemiBold.ttf</string>
-		<string>Fonts/NunitoSans-ExtraBold.ttf</string>
-		<string>Fonts/Fraunces72ptSuperSoft-Black.ttf</string>
+		<string>NunitoSans-Regular.ttf</string>
+		<string>NunitoSans-SemiBold.ttf</string>
+		<string>NunitoSans-ExtraBold.ttf</string>
+		<string>Fraunces72ptSuperSoft-Black.ttf</string>
 	</array>
 	<key>UIBackgroundModes</key>
 	<array>
