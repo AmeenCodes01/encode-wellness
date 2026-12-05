@@ -14,6 +14,12 @@ final class FaceAlertness: NSObject, ARSessionDelegate {
 
     static var isSupported: Bool { ARFaceTrackingConfiguration.isSupported }
 
+    /// Called on the main queue the moment both eyes have stayed shut for `microsleepSeconds`,
+    /// once per closure. Don't wait for the 15 s backend update: this is the wake-up alarm.
+    var onMicrosleep: (() -> Void)?
+    var microsleepSeconds: TimeInterval = 1.5
+    private var microsleepFired = false
+
     private let session = ARSession()
     private let lock = NSLock()
     private let window: TimeInterval = 60
@@ -39,7 +45,7 @@ final class FaceAlertness: NSObject, ARSessionDelegate {
         guard isRunning else { return }
         session.pause()
         isRunning = false
-        lock.lock(); samples = []; longBlinkTimes = []; yawnTimes = []; closedSince = nil; jawOpenSince = nil; lock.unlock()
+        lock.lock(); samples = []; longBlinkTimes = []; yawnTimes = []; closedSince = nil; jawOpenSince = nil; microsleepFired = false; lock.unlock()
     }
 
     /// Nil until there are 10 s of face data (camera off, face not visible, or just started).
@@ -61,14 +67,21 @@ final class FaceAlertness: NSObject, ARSessionDelegate {
     }
 
     private func record(t: TimeInterval, eyesClosed: Bool, mouthOpen: Bool) {
+        var fireMicrosleep = false
+        defer { if fireMicrosleep { DispatchQueue.main.async { self.onMicrosleep?() } } }  // after the lock is released
         lock.lock(); defer { lock.unlock() }
         samples.append((t, eyesClosed))
 
         if eyesClosed {
             if closedSince == nil { closedSince = t }
+            if let start = closedSince, !microsleepFired, t - start > microsleepSeconds {
+                microsleepFired = true
+                fireMicrosleep = true
+            }
         } else if let start = closedSince {
             if t - start > 0.4 { longBlinkTimes.append(t) }
             closedSince = nil
+            microsleepFired = false
         }
 
         if mouthOpen {

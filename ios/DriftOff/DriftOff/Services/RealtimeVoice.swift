@@ -24,6 +24,7 @@ import WebRTC
 final class RealtimeVoice: NSObject {
     var onState: ((String) -> Void)?
     var onDriverSaid: ((_ text: String, _ responseMs: Int) -> Void)?
+    var onDriverStartedSpeaking: (() -> Void)?  // main queue; used by the silence watchdog
 
     private static let factory: RTCPeerConnectionFactory = {
         RTCInitializeSSL()
@@ -33,6 +34,7 @@ final class RealtimeVoice: NSObject {
 
     private var pc: RTCPeerConnection?
     private var events: RTCDataChannel?
+    private var mic: RTCAudioTrack?
     private var aiFinishedAt: Date?     // when the AI stopped talking
     private var driverStartedAt: Date?  // when the driver started talking
 
@@ -53,6 +55,7 @@ final class RealtimeVoice: NSObject {
         // Mic up. The AI's audio comes back on a remote track that WebRTC plays automatically.
         let mic = Self.factory.audioTrack(with: Self.factory.audioSource(with: constraints), trackId: "mic")
         pc.add(mic, streamIds: ["drowsyguard"])
+        self.mic = mic
 
         // JSON events (transcripts, speaking state) travel on this channel. The name is what OpenAI expects.
         events = pc.dataChannel(forLabel: "oai-events", configuration: RTCDataChannelConfiguration())
@@ -79,6 +82,7 @@ final class RealtimeVoice: NSObject {
         pc?.close()
         events = nil
         pc = nil
+        mic = nil
         emit("ended")
     }
 
@@ -88,6 +92,24 @@ final class RealtimeVoice: NSObject {
               "item": ["type": "message", "role": "user",
                        "content": [["type": "input_text", "text": instruction]]]])
         send(["type": "response.create"])
+    }
+
+    /// Give the AI context without making it reply (e.g. "the app just warned the driver").
+    func note(_ text: String) {
+        send(["type": "conversation.item.create",
+              "item": ["type": "message", "role": "user",
+                       "content": [["type": "input_text", "text": text]]]])
+    }
+
+    /// Stop the AI mid-sentence so a safety alert can play.
+    func interrupt() {
+        send(["type": "response.cancel"])
+        send(["type": "output_audio_buffer.clear"])  // WebRTC: drop audio already queued for playback
+    }
+
+    /// Mute the mic while the app speaks an alert, so the AI doesn't hear and answer it.
+    func setMicMuted(_ muted: Bool) {
+        mic?.isEnabled = !muted
     }
 
     // MARK: helpers
@@ -135,6 +157,7 @@ final class RealtimeVoice: NSObject {
             emit("listening")
         case "input_audio_buffer.speech_started":
             driverStartedAt = Date()
+            DispatchQueue.main.async { self.onDriverStartedSpeaking?() }
         case "conversation.item.input_audio_transcription.completed":
             let text = (event["transcript"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             var ms = 0

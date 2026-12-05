@@ -25,11 +25,15 @@ final class DriveSession {
     var checkIns = 0
     var breaks = 0
     var breakActive = false
-    var breakText = "Cafe · 5 min ahead"
+    var breakText = DriveSession.placeholderStop
     var summary: DriveSummary?
+    var microsleeps = 0
+
+    /// Seconds of silence after the AI finishes before the driver counts as not answering.
+    var silenceTimeout: TimeInterval = 12
 
     static let servicesText = "Services ahead"
-    static let placeholderStop = "Cafe · 5 min ahead"
+    static let placeholderStop = "Next safe place"  // shown when Maps finds nothing; never invent a stop
 
     var displayState: DriveDisplayState {
         if breakActive { return .takeABreak(stopText: breakText) }
@@ -92,6 +96,11 @@ final class DriveSession {
     private let voice = VoiceLoop()
     private let face = FaceAlertness()
     private var faceTask: Task<Void, Never>?
+    private let alerts = AlertSpeaker()
+    private var silenceTask: Task<Void, Never>?
+    private var silentMisses = 0
+    private var microsleepTimes: [Date] = []
+    private var lastWakeAlarm: Date?
     private var realtime: RealtimeVoice?
     private var loopTask: Task<Void, Never>?
     private var lastRestOffer: Date?
@@ -113,7 +122,12 @@ final class DriveSession {
         breakActive = false
         breakText = Self.placeholderStop
         summary = nil
+        microsleeps = 0
+        microsleepTimes = []
+        silentMisses = 0
+        lastWakeAlarm = nil
         loopTask = Task { await begin(api: api) }
+        face.onMicrosleep = { [weak self] in Task { @MainActor in await self?.handleMicrosleep() } }
         face.start()  // no-op on phones without a TrueDepth camera
         faceTask = Task { await watchFace(api: api) }
     }
@@ -123,9 +137,12 @@ final class DriveSession {
         loopTask = nil
         faceTask?.cancel()
         faceTask = nil
+        face.onMicrosleep = nil
         face.stop()
+        cancelSilenceWatch()
         realtime?.onState = nil
         realtime?.onDriverSaid = nil
+        realtime?.onDriverStartedSpeaking = nil
         realtime?.disconnect()
         realtime = nil
         voice.deactivateSession()
@@ -169,6 +186,9 @@ final class DriveSession {
         voice.onDriverSaid = { [weak self] text, ms in
             Task { @MainActor in await self?.handleDriverSaid(text, responseMs: ms) }
         }
+        voice.onDriverStartedSpeaking = { [weak self] in
+            Task { @MainActor in self?.cancelSilenceWatch() }
+        }
         do {
             try await voice.connect(clientSecret: session.clientSecret)
             realtime = voice
@@ -185,8 +205,12 @@ final class DriveSession {
     private func handleRealtimeState(_ state: String) {
         switch state {
         case "connecting": phase = .starting
-        case "speaking": phase = .speaking
-        case "listening": phase = .listening
+        case "speaking":
+            phase = .speaking
+            cancelSilenceWatch()
+        case "listening":
+            phase = .listening
+            startSilenceWatch()
         case "ended": break
         default:
             if state.hasPrefix("error") {
@@ -211,6 +235,7 @@ final class DriveSession {
     private func handleDriverSaid(_ text: String, responseMs: Int) async {
         guard let api, let driveId else { return }
         lastHeard = text
+        if !text.isEmpty { silentMisses = 0 }
         do {
             let signals = await currentSignals()
             let turn = try await api.turn(driveId: driveId, userText: text, responseMs: responseMs, signals: signals)
@@ -224,17 +249,101 @@ final class DriveSession {
         }
     }
 
+    /// The app itself speaks the break message (exact words, real stop from Maps), then the AI follows up.
     private func announceRestRealtime() async {
         showBreak(nil)
-        guard let location = await LocationProvider.shared.currentLocation(),
-              let stop = await RestStopFinder.nearest(to: location) else {
-            realtime?.say("(system) Tell the driver there's a cafe 5 minutes ahead, suggest a break.")
-            return
+        var line = "Time for a break. Please stop at the next safe place."
+        if let location = await LocationProvider.shared.currentLocation(),
+           let stop = await RestStopFinder.nearest(to: location) {
+            restStop = stop
+            showBreak(stop)
+            let minutes = stop.etaMinutes == 1 ? "1 minute" : "\(stop.etaMinutes) minutes"
+            line = "Time for a break. There's a \(stop.category), \(stop.name), \(minutes) ahead."
         }
-        restStop = stop
-        showBreak(stop)
-        let minutes = stop.etaMinutes == 1 ? "1 minute" : "\(stop.etaMinutes) minutes"
-        realtime?.say("(system) Tell the driver: there is a \(stop.category), \(stop.name), \(minutes) ahead, suggest a break.")
+        await criticalAlert(line, followUp: "(system) The app just told the driver: \"\(line)\" Warmly encourage them to take that break, and keep them talking until they stop. Don't change the place or the distance.")
+    }
+
+    // MARK: Safety alerts (decided and spoken by the app, not the AI)
+
+    /// Stop the AI, speak `text` word for word with the on-device voice, then let the AI continue.
+    private func criticalAlert(_ text: String, followUp: String? = nil) async {
+        cancelSilenceWatch()
+        realtime?.interrupt()
+        realtime?.setMicMuted(true)  // the AI must not hear the alert and answer it
+        currentLine = text
+        await alerts.speak(text)
+        realtime?.setMicMuted(false)
+        if let followUp { realtime?.say(followUp) } else { startSilenceWatch() }
+    }
+
+    /// Eyes shut > 1.5 s: wake the driver now, then score it. Two within 5 minutes means take a break.
+    private func handleMicrosleep() async {
+        guard driveId != nil else { return }
+        if let lastWakeAlarm, Date().timeIntervalSince(lastWakeAlarm) < 10 { return }
+        lastWakeAlarm = Date()
+        microsleeps += 1
+        microsleepTimes = microsleepTimes.filter { Date().timeIntervalSince($0) < 5 * 60 } + [Date()]
+        alertness = min(alertness, 0.5)  // show Check-in straight away; the backend score follows
+        if microsleepTimes.count >= 2 {
+            await takeBreakNow()
+        } else {
+            await criticalAlert("Hey! Eyes open! Are you okay?",
+                                followUp: "(system) The driver's eyes just closed for a few seconds. Check on them warmly and ask a very quick, easy question.")
+        }
+        await sendSignalsNow()
+    }
+
+    /// Break flow that doesn't wait for the backend (microsleeps, repeated silence).
+    private func takeBreakNow() async {
+        lastRestOffer = Date()
+        if isRealtime {
+            await announceRestRealtime()
+        } else {
+            showBreak(nil)
+            await alerts.speak("You seem very tired. Please stop at the next safe place.")
+        }
+    }
+
+    private func sendSignalsNow() async {
+        guard let api, let driveId else { return }
+        if let turn = try? await api.signals(driveId: driveId, signals: await currentSignals()) {
+            apply(turn, answered: false)
+        }
+    }
+
+    // MARK: Silence watchdog (live voice only; the text loop has its own answer timeout)
+
+    private func startSilenceWatch() {
+        guard isRealtime, driveId != nil, !alerts.isSpeaking else { return }
+        silenceTask?.cancel()
+        let timeout = silenceTimeout
+        silenceTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(timeout))
+            guard !Task.isCancelled else { return }
+            await self?.handleSilence()
+        }
+    }
+
+    private func cancelSilenceWatch() {
+        silenceTask?.cancel()
+        silenceTask = nil
+    }
+
+    /// No answer after the AI asked something: score it as a missed answer and escalate.
+    private func handleSilence() async {
+        guard let api, let driveId else { return }
+        silentMisses += 1
+        if let turn = try? await api.turn(driveId: driveId, userText: "", responseMs: Int(silenceTimeout * 1000),
+                                          signals: await currentSignals()) {
+            apply(turn, answered: false)
+        }
+        if silentMisses >= 2, canOfferRest {
+            silentMisses = 0
+            await takeBreakNow()
+        } else {
+            await criticalAlert("Hey! Are you still with me?",
+                                followUp: "(system) The driver didn't answer. Ask them a very quick, easy question to check they're awake.")
+        }
     }
 
     private func runTextLoop(api: DriftOffAPI, driveId: String, firstLine: String) async {
