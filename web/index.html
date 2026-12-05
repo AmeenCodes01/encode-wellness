@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="DrowsyGuard">
+<meta name="theme-color" content="#0b1020">
+<title>DrowsyGuard</title>
+<style>
+  :root { --bg:#0b1020; --card:#151b2e; --line:#26304a; --text:#eef1f8; --muted:#9aa4bf; --accent:#4f8cff; --good:#34c38f; --warn:#f5a524; --bad:#ef4f5f; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:17px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+         padding: max(16px, env(safe-area-inset-top)) 16px max(24px, env(safe-area-inset-bottom)); }
+  main { max-width: 480px; margin: 0 auto; }
+  h1 { font-size: 28px; margin: 8px 0 4px; } h2 { font-size: 20px; margin: 24px 0 8px; }
+  p.sub { color: var(--muted); margin: 0 0 16px; }
+  label { display:block; color:var(--muted); font-size:14px; margin: 14px 0 6px; }
+  input[type=text], input[type=tel], textarea { width:100%; padding:14px; border-radius:12px; border:1px solid var(--line);
+         background:var(--card); color:var(--text); font-size:17px; }
+  textarea { min-height: 90px; }
+  button { font: inherit; border: 0; border-radius: 14px; padding: 14px 18px; background: var(--card); color: var(--text); cursor: pointer; }
+  button.primary { background: var(--accent); color: white; font-weight: 600; width: 100%; padding: 16px; margin-top: 20px; }
+  button.big { font-size: 24px; padding: 28px; border-radius: 22px; }
+  button.danger { background: var(--bad); color: white; }
+  button:disabled { opacity: .5; }
+  .chips { display:flex; flex-wrap:wrap; gap:8px; }
+  .chip { padding: 10px 14px; border-radius: 999px; border:1px solid var(--line); background: var(--card); }
+  .chip.on { background: var(--accent); border-color: var(--accent); color: white; }
+  .card { background: var(--card); border:1px solid var(--line); border-radius: 16px; padding: 14px 16px; margin: 10px 0; }
+  .row { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+  .switch { position:relative; width:52px; height:32px; flex:none; }
+  .switch input { opacity:0; width:0; height:0; }
+  .switch span { position:absolute; inset:0; background:var(--line); border-radius:999px; transition:.2s; }
+  .switch span::before { content:""; position:absolute; width:26px; height:26px; left:3px; top:3px; background:white; border-radius:50%; transition:.2s; }
+  .switch input:checked + span { background: var(--good); }
+  .switch input:checked + span::before { transform: translateX(20px); }
+  .badge { font-size: 13px; padding: 4px 10px; border-radius: 999px; background: var(--line); color: var(--muted); }
+  .badge.available { background: rgba(52,195,143,.18); color: var(--good); }
+  .badge.driving { background: rgba(245,165,36,.18); color: var(--warn); }
+  .alert { background: rgba(245,165,36,.15); border-color: var(--warn); }
+  .muted { color: var(--muted); font-size: 14px; }
+  .hidden { display: none !important; }
+  input[type=range] { width: 100%; }
+  .meter { height: 18px; background: var(--line); border-radius: 999px; overflow: hidden; }
+  .meter > div { height: 100%; width: 100%; background: var(--good); transition: width .6s, background .6s; }
+  .status { font-size: 26px; font-weight: 600; text-align: center; margin: 28px 0 8px; }
+  .orb { width: 140px; height: 140px; border-radius: 50%; margin: 24px auto; background: radial-gradient(circle at 35% 35%, #7fb0ff, var(--accent)); }
+  .orb.speaking { animation: pulse 1s infinite; } .orb.listening { background: radial-gradient(circle at 35% 35%, #7ff0c3, var(--good)); }
+  @keyframes pulse { 50% { transform: scale(1.08); } }
+  .rest { border-color: var(--warn); }
+  a { color: var(--accent); }
+  #toast { position: fixed; left: 16px; right: 16px; top: max(16px, env(safe-area-inset-top)); max-width: 480px; margin: 0 auto; z-index: 9; }
+</style>
+</head>
+<body>
+<div id="toast"></div>
+<main>
+
+  <!-- ONBOARDING -->
+  <section id="onboarding" class="hidden">
+    <h1>DrowsyGuard</h1>
+    <p class="sub">A co-driver that keeps you sharp and lets friends know you're on the road.</p>
+
+    <label for="name">Your name</label>
+    <input id="name" type="text" autocomplete="name" maxlength="60">
+    <label for="phone">Your phone number</label>
+    <input id="phone" type="tel" autocomplete="tel" placeholder="+44 7700 900000">
+
+    <h2>Favourite topics</h2>
+    <p class="muted">Your co-driver will quiz you on these.</p>
+    <div id="topics" class="chips"></div>
+
+    <h2>Friends to notify</h2>
+    <label for="friends">Phone numbers, one per line</label>
+    <textarea id="friends" placeholder="+44 7700 900001"></textarea>
+    <div class="card row">
+      <span>Notify friends when I start driving</span>
+      <label class="switch"><input id="notify" type="checkbox" checked><span></span></label>
+    </div>
+
+    <button id="saveSetup" class="primary">Continue</button>
+  </section>
+
+  <!-- HOME -->
+  <section id="home" class="hidden">
+    <div class="row"><h1 id="hello">Hi</h1><button id="editSetup">Edit</button></div>
+
+    <div id="alerts"></div>
+
+    <button id="startDrive" class="primary big">Start Drive</button>
+
+    <div class="card row">
+      <div><div>Available to friends</div><div class="muted">Get alerts when friends drive</div></div>
+      <label class="switch"><input id="available" type="checkbox" checked><span></span></label>
+    </div>
+
+    <h2>Friends</h2>
+    <div id="friendList"><p class="muted">No friends on the app yet.</p></div>
+
+    <h2>Watch data <span class="muted">(simulated)</span></h2>
+    <div class="card">
+      <div class="row"><span>Sleep last night</span><b id="sleepVal">7 h</b></div>
+      <input id="sleep" type="range" min="0" max="10" step="0.5" value="7">
+      <div class="row"><span>Heart rate</span><b id="hrVal">68 bpm</b></div>
+      <input id="hr" type="range" min="45" max="110" step="1" value="68">
+    </div>
+  </section>
+
+  <!-- DRIVE -->
+  <section id="drive" class="hidden">
+    <div class="orb" id="orb"></div>
+    <div class="status" id="driveStatus">Connecting…</div>
+    <p class="muted" style="text-align:center" id="driveMode"></p>
+
+    <div class="card">
+      <div class="row"><span>Alertness</span><b id="alertVal">–</b></div>
+      <div class="meter"><div id="alertBar"></div></div>
+    </div>
+
+    <div id="restCard" class="card rest hidden"></div>
+    <div class="card"><div class="muted">You said</div><div id="lastHeard">…</div></div>
+
+    <button id="endDrive" class="primary danger">End Drive</button>
+    <p style="text-align:center"><button id="simDrowsy" class="muted">Demo: simulate drowsy</button></p>
+  </section>
+
+</main>
+<script src="app.js"></script>
+</body>
+</html>
