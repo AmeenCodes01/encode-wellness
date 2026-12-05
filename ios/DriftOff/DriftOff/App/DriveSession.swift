@@ -209,14 +209,8 @@ final class DriveSession {
             let opener = started.firstQuestion.isEmpty ? "Hi! Let's keep you sharp. What's the best thing that happened to you this week?" : started.firstQuestion
             await runTextLoop(api: api, driveId: started.driveId, firstLine: opener)
         } catch is CancellationError {
-        } catch let error where !(error is URLError) {
-            // Server answered with an error (not a network problem): don't pretend we're offline.
-            errorMessage = error.localizedDescription
-            try? voice.activateSession()
-            await say("I couldn't start the drive. Check the connection and try again.")
-            phase = .idle
         } catch {
-            // Server unreachable: run the drive offline (camera, alarms and built-in questions all work on the phone).
+            // Can't start online: run the drive offline (camera, alarms, built-in questions); the loop keeps retrying.
             errorMessage = error.localizedDescription
             driveId = "offline"
             await runTextLoop(api: api, driveId: "offline", firstLine: "No signal, so I'll keep you company offline. " + OfflineQuiz.next())
@@ -399,7 +393,8 @@ final class DriveSession {
             errorMessage = error.localizedDescription
         }
         var line = firstLine
-        var failures = 0
+        var driveId = driveId
+        var failures = driveId == "offline" ? 1 : 0  // offline intro already said
         while !Task.isCancelled {
             await say(line)
             guard !Task.isCancelled else { break }
@@ -409,6 +404,23 @@ final class DriveSession {
             guard !Task.isCancelled else { break }
             phase = .thinking
             do {
+                if driveId == "offline" {
+                    // Poll for network once per question: try to start the drive for real.
+                    let started = try await api.startDrive(baseline: await HealthService.shared.baseline())
+                    driveId = started.driveId
+                    self.driveId = started.driveId
+                    failures = 0
+                    if let session = started.realtime {
+                        voice.deactivateSession()
+                        if await connectRealtime(session) {
+                            loopTask = nil
+                            return
+                        }
+                        try? voice.activateSession()
+                    }
+                    line = "We're back online. " + (started.firstQuestion.isEmpty ? "What's on your mind right now?" : started.firstQuestion)
+                    continue
+                }
                 let signals = await currentSignals()
                 let turn = try await api.turn(driveId: driveId, userText: heard.text, responseMs: heard.responseMs, signals: signals)
                 failures = 0
